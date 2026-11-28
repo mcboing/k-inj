@@ -1,0 +1,1641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>k-inj</title>
+<style>
+:root {
+  --bg: #0a0d13;
+  --panel: #121722;
+  --panel-2: #171d2a;
+  --line: #232b3b;
+  --text: #e8ecf3;
+  --muted: #8a94a8;
+  --dim: #5d6679;
+  --accent: #3b82f6;
+  --on: #22c55e;
+  --warn: #f59e0b;
+  --bad: #ef4444;
+  --radius: 12px;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body {
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 64px; }
+
+header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
+.logo {
+  width: 40px; height: 40px; border-radius: 10px; flex: none;
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+  display: grid; place-items: center; font: 700 15px var(--mono); letter-spacing: -0.5px;
+}
+header h1 { font-size: 20px; margin: 0; font-weight: 650; }
+header .sub { color: var(--muted); font-size: 13px; }
+.conn { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.dot.ok { background: var(--on); box-shadow: 0 0 0 3px rgba(34,197,94,.15); }
+.dot.bad { background: var(--bad); box-shadow: 0 0 0 3px rgba(239,68,68,.15); }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+
+.banner { display: none; padding: 12px 16px; border-radius: 10px; margin-bottom: 14px; font-size: 14px; }
+.banner.show { display: block; }
+.banner.play { background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.3); color: #bbf7d0; }
+
+h2 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+  font-weight: 600; margin: 28px 4px 10px; display: flex; align-items: center; gap: 10px;
+}
+h2 .count { color: var(--dim); white-space: nowrap; }
+h2 > span:first-child { white-space: nowrap; }
+.btn { white-space: nowrap; }
+h2 .grow { flex: 1; }
+h2 .btn { text-transform: none; letter-spacing: normal; font-size: 13px; font-weight: 550; color: var(--text); }
+
+.list { overflow: hidden; }
+.row { border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.main { display: flex; align-items: center; gap: 14px; padding: 12px 16px; }
+.icon {
+  width: 52px; height: 52px; border-radius: 9px; flex: none; object-fit: cover;
+  background: var(--panel-2); display: grid; place-items: center;
+  color: var(--dim); font: 600 11px var(--mono);
+}
+.info { min-width: 0; flex: 1; }
+.name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta { color: var(--muted); font-size: 13px; margin-top: 2px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.meta .tid { font-family: var(--mono); font-size: 12px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tag {
+  font-size: 11.5px; padding: 2px 8px; border-radius: 99px; background: var(--panel-2);
+  border: 1px solid var(--line); color: var(--muted); display: inline-flex; align-items: center; gap: 5px;
+}
+.tag svg { width: 11px; height: 11px; }
+.tag.run { color: #bbf7d0; border-color: rgba(34,197,94,.35); background: rgba(34,197,94,.08); }
+.tag.run::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--on); animation: pulse 1.6s infinite; }
+.tag.warn { color: #fde68a; border-color: rgba(245,158,11,.35); background: rgba(245,158,11,.08); }
+.tag.bad { color: #fecaca; border-color: rgba(239,68,68,.35); background: rgba(239,68,68,.08); }
+@keyframes pulse { 50% { opacity: .35; } }
+
+.more {
+  background: none; border: 0; color: var(--muted); cursor: pointer; padding: 6px; border-radius: 8px;
+  display: grid; place-items: center;
+}
+.more:hover { background: var(--panel-2); color: var(--text); }
+.more svg { width: 18px; height: 18px; transition: transform .15s; }
+.row.open .more svg { transform: rotate(180deg); }
+
+.detail { display: none; padding: 4px 16px 16px 82px; }
+.row.open .detail { display: block; }
+.files { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 12px; }
+.files td { padding: 5px 0; border-bottom: 1px dashed var(--line); }
+.files td:first-child { font-family: var(--mono); font-size: 12px; }
+.files td:last-child { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.files td.sz { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; padding-right: 14px; white-space: nowrap; }
+.files .sttags { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px; }
+.files .sttags .st { margin-left: 0; }
+.files td.fsw { width: 1%; white-space: nowrap; }
+.files td.h { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; padding-right: 12px; }
+.files td.fa { white-space: nowrap; text-align: right; padding-right: 10px; }
+.files .known { font: 11.5px system-ui, sans-serif; color: var(--muted); margin-left: 8px; }
+.files .st { font: 11px system-ui, sans-serif; margin-left: 8px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.files .st.changed, .files .st.added { color: #fde68a; border-color: rgba(245,158,11,.4); }
+.files .st.removed, .files .st.missing { color: #fecaca; border-color: rgba(239,68,68,.4); }
+.linkbtn { background: none; border: 0; color: #93c5fd; font: inherit; font-size: 12.5px; cursor: pointer; padding: 2px 4px; }
+.linkbtn:hover { text-decoration: underline; }
+.linkbtn.danger { color: #fca5a5; }
+.files tr.off td:first-child, .files tr.off td.sz { color: var(--dim); text-decoration: line-through; }
+.files .sttags { display: inline-block; text-decoration: none; }  /* labels stay readable on a struck-out row */
+.sw.small { width: 38px; height: 22px; }
+.sw.small::after { width: 16px; height: 16px; }
+.sw.small[aria-checked="true"]::after { transform: translateX(16px); }
+.kv { color: var(--muted); font-size: 13px; margin: 2px 0; }
+.insight { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.insight h4 { margin: 0 0 6px; font-size: 13px; }
+.insight .why { margin: 8px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.insight .why:first-of-type { border-top: 0; padding-top: 0; }
+.insight .who, .insight .src { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.insight details { margin-top: 3px; font-size: 12px; color: var(--muted); }
+.insight code { font-size: 11.5px; }
+.files .st.need { color: #bbf7d0; border-color: rgba(34,197,94,.4); }
+.files .st.maybe, .files .st.unused, .files .st.notloaded { color: #fde68a; border-color: rgba(245,158,11,.4); }
+.files .st.broken { color: #fecaca; border-color: rgba(239,68,68,.4); }
+.kv b { color: var(--text); font-weight: 500; }
+.actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.actions .grow { flex: 1; }
+.btn.danger { color: #fca5a5; border-color: rgba(239,68,68,.45); }
+.btn.danger:hover { background: rgba(239,68,68,.12); }
+a.btn { text-decoration: none; }
+.actions select.btn { width: auto; max-width: 100%; appearance: auto; }
+
+.btn {
+  font: inherit; font-size: 13.5px; font-weight: 550; color: var(--text); cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 7px 13px;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.btn:hover { border-color: #344055; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { background: #2f74e6; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn svg { width: 14px; height: 14px; }
+
+/* switch */
+.sw {
+  position: relative; width: 50px; height: 28px; flex: none; border-radius: 99px; cursor: pointer;
+  background: #2a3242; border: 0; padding: 0; transition: background .15s;
+}
+.sw::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: #fff; transition: transform .15s; box-shadow: 0 1px 3px rgba(0,0,0,.4);
+}
+.sw[aria-checked="true"] { background: var(--on); }
+.sw[aria-checked="true"]::after { transform: translateX(22px); }
+.sw:disabled { opacity: .45; cursor: default; }
+.sw:focus-visible, .btn:focus-visible, .more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swlabel { font-size: 12px; color: var(--muted); width: 26px; text-align: right; }
+
+.empty { padding: 22px 18px; color: var(--muted); font-size: 14px; }
+.note { color: var(--dim); font-size: 12.5px; padding: 10px 16px 12px; border-top: 1px solid var(--line); }
+.reason { color: var(--muted); font-size: 13px; }
+.reason.ok { color: #bbf7d0; }
+
+details.fold > summary {
+  list-style: none; cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--muted); font-weight: 600; margin: 28px 4px 10px; display: flex; align-items: center; gap: 8px;
+}
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary svg { width: 14px; height: 14px; transition: transform .15s; }
+details.fold[open] > summary svg { transform: rotate(90deg); }
+.mini { display: flex; align-items: center; gap: 12px; padding: 9px 16px; border-top: 1px solid var(--line); }
+.mini:first-child { border-top: 0; }
+.mini .icon { width: 34px; height: 34px; border-radius: 7px; font-size: 9px; }
+.mini .tid { color: var(--dim); font: 12px var(--mono); margin-left: auto; }
+
+pre.log {
+  margin: 0; padding: 14px 16px; max-height: 420px; overflow: auto; font: 12px/1.55 var(--mono);
+  color: #c9d1de; white-space: pre-wrap; word-break: break-all;
+}
+.logbar { display: flex; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); align-items: center; }
+.logbar .grow { flex: 1; }
+.logbar label { color: var(--muted); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px); opacity: 0;
+  background: #1e2636; border: 1px solid #2e384b; color: var(--text); padding: 10px 16px; border-radius: 10px;
+  font-size: 14px; transition: all .2s; pointer-events: none; max-width: calc(100% - 32px); z-index: 5;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast.err { border-color: rgba(239,68,68,.5); }
+footer { color: var(--dim); font-size: 12.5px; text-align: center; margin-top: 36px; }
+
+
+/* ---- measure ---- */
+.mhead { display: flex; align-items: center; gap: 16px; padding: 16px 18px; }
+.mhead .t { font-weight: 600; }
+.mhead .d { color: var(--muted); font-size: 13px; }
+.mhead .sw { margin-left: auto; }
+.live { border-top: 1px solid var(--line); padding: 16px 18px; display: none; }
+.live.show { display: block; }
+.live .who { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.live .who b { font-weight: 600; }
+.badge { font-size: 11.5px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.badge.kit { color: #bfdbfe; border-color: rgba(59,130,246,.45); background: rgba(59,130,246,.1); }
+.badge.native { color: var(--text); border-color: #3a4457; background: var(--panel-2); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin: 14px 0; }
+.stat { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.stat .k { color: var(--muted); font-size: 12px; }
+.stat .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.stat .v small { font-size: 12px; color: var(--muted); font-weight: 500; }
+.markrow { display: flex; gap: 10px; }
+.markrow input {
+  flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--panel-2);
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+}
+.markrow input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn.big { font-size: 16px; padding: 12px 26px; border-radius: 10px; }
+.marklist { color: var(--muted); font-size: 13px; margin-top: 10px; }
+.runs .run { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.runs .run:first-child { border-top: 0; }
+.runs .run input { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.runs .run .info { min-width: 0; flex: 1; }
+.runs .num { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.runs .run .slot { font: 600 12px var(--mono); width: 18px; text-align: center; color: var(--text); }
+.iconbtn { background: none; border: 0; color: var(--dim); cursor: pointer; padding: 6px; border-radius: 8px; display: grid; place-items: center; }
+.iconbtn:hover { color: var(--text); background: var(--panel-2); }
+.iconbtn svg { width: 16px; height: 16px; }
+.compare { padding: 16px 18px 18px; border-top: 1px solid var(--line); display: none; }
+.compare.show { display: block; }
+.compare h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 18px 0 8px; }
+.compare h3:first-child { margin-top: 0; }
+table.cmp { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+table.cmp th { text-align: right; color: var(--muted); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.cmp th:first-child, table.cmp td:first-child { text-align: left; padding-left: 0; }
+table.cmp td { text-align: right; padding: 7px 8px; border-bottom: 1px dashed var(--line); }
+table.cmp td.diff { color: var(--muted); }
+table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.chartbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.seg button { font: inherit; font-size: 12.5px; color: var(--muted); background: none; border: 0; padding: 6px 10px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--text); }
+.legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--muted); margin-left: auto; }
+.legend i { display: inline-block; width: 14px; height: 2px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.chartwrap { position: relative; }
+.chartwrap svg { display: block; width: 100%; height: 240px; }
+.tip {
+  position: absolute; pointer-events: none; background: #1e2636; border: 1px solid #2e384b; border-radius: 8px;
+  padding: 7px 10px; font-size: 12.5px; white-space: nowrap; display: none; z-index: 2;
+  font-variant-numeric: tabular-nums;
+}
+.tip .r { display: flex; gap: 8px; align-items: center; }
+.tip i { display: inline-block; width: 10px; height: 2px; border-radius: 2px; }
+.hint { color: var(--dim); font-size: 12.5px; margin-top: 8px; }
+.mini .btn { margin-left: 8px; padding: 5px 10px; font-size: 12.5px; }
+
+
+/* identity + swap panel */
+.files .idl { font: 11.5px system-ui, sans-serif; color: var(--muted); margin-top: 2px; }
+.files .idl .nm { color: var(--text); font-weight: 600; }
+.files .note { font: italic 11.5px system-ui, sans-serif; color: var(--dim); margin-top: 1px; }
+.modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+.modal { background: var(--panel); border: 1px solid #2e384b; border-radius: 14px; width: min(760px, 100%); max-height: calc(100vh - 32px); overflow: auto; padding: 18px 20px; }
+.modal h3 { margin: 0 0 4px; font-size: 16px; }
+.modal .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+.swap { display: grid; grid-template-columns: 1fr 28px 1fr; gap: 10px; align-items: stretch; }
+.swap .side { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 13px; min-width: 0; }
+.swap .side h4 { margin: 0 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.swap .arrow { display: grid; place-items: center; color: var(--muted); font-size: 18px; }
+.swap .kv2 { display: grid; grid-template-columns: 76px 1fr; gap: 3px 8px; }
+.swap .kv2 span:nth-child(odd) { color: var(--dim); }
+.swap .kv2 span:nth-child(even) { overflow-wrap: anywhere; }
+.swap .diff { color: #fde68a; }
+.warnbox { margin-top: 12px; padding: 9px 12px; border-radius: 9px; font-size: 13px; }
+.warnbox.bad { background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.35); color: #fecaca; }
+.warnbox.warn { background: rgba(245,158,11,.08); border: 1px solid rgba(245,158,11,.3); color: #fde68a; }
+.warnbox.ok { background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.3); color: #bbf7d0; }
+.modal .actions { justify-content: flex-end; margin-top: 16px; }
+@media (max-width: 560px) { .swap { grid-template-columns: 1fr; } .swap .arrow { transform: rotate(90deg); } }
+
+@media (max-width: 560px) {
+  .detail { padding-left: 16px; }
+  .icon { width: 44px; height: 44px; }
+  .swlabel { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">k·i</div>
+    <div>
+      <h1>k-inj</h1>
+      <div class="sub" id="sub">Connecting…</div>
+    </div>
+    <div class="conn"><span class="dot" id="dot"></span><span id="conn">…</span></div>
+  </header>
+
+  <div class="banner play" id="playbanner"></div>
+
+  <h2>Kits <span class="count" id="kitcount"></span><span class="grow"></span>
+    <a class="btn" id="backupall" href="#" title="Every kit with its switches, and the library, in one zip">Back up all</a>
+    <button class="btn" id="restorebtn" title="Put kits back from a k-inj backup zip">Restore from backup…</button>
+  </h2>
+  <div class="card list" id="kits"><div class="empty">Loading…</div></div>
+
+  <h2>Library <span class="count" id="libcount"></span></h2>
+  <div class="card list" id="library"></div>
+  <div class="note" style="border:0;padding:8px 4px 0">The libraries k-inj adds to kits. Upload a newer build to update it here; kits holding another library build then offer <b>Update to library build</b>, or use <b>Apply to kits</b> for all of them at once. Builds you put into a kit yourself (Replace, Add a file) are never flagged.</div>
+
+  <h2>Measure <span class="count" id="runcount"></span></h2>
+  <div class="card" id="measure">
+    <div class="mhead">
+      <div>
+        <div class="t">Record game launches</div>
+        <div class="d" id="measured">Samples the running game twice a second until it closes</div>
+      </div>
+      <button class="sw" id="mswitch" role="switch" aria-checked="false" aria-label="Record game launches" disabled></button>
+    </div>
+    <div class="live" id="live">
+      <div class="who"><span class="badge" id="lvmode"></span><b id="lvname"></b><span class="num" id="lvtime" style="color:var(--muted)"></span></div>
+      <div class="stats">
+        <div class="stat"><div class="k">Game CPU</div><div class="v" id="lvgame">–</div></div>
+        <div class="stat"><div class="k">Console load</div><div class="v" id="lvsys">–</div></div>
+        <div class="stat"><div class="k">CPU time used</div><div class="v" id="lvcpu">–</div></div>
+        <div class="stat"><div class="k">Read ops</div><div class="v" id="lvreads">–</div></div>
+        <div class="stat"><div class="k">Memory</div><div class="v" id="lvrss">–</div></div>
+      </div>
+      <div class="markrow">
+        <input id="marklabel" maxlength="40" placeholder="Extra mark (optional), e.g. In control" aria-label="Mark label">
+        <button class="btn primary big" id="markbtn">Mark</button>
+      </div>
+      <div class="marklist" id="marklist"></div>
+    </div>
+    <div class="runs" id="runs"></div>
+    <div class="compare" id="compare"></div>
+  </div>
+
+  <details class="fold" id="othersfold">
+    <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+      Games without a kit <span class="count" id="othercount"></span></summary>
+    <div class="card list">
+      <div id="others"></div>
+      <div class="note">No kit for these yet. <b>Build kit</b> copies the game's own fakelib (a backport folder in a homebrew folder's <code>backports</code>, or the installed game's) and adds the PlayGo stub or the DLC emulator when the game needs one. When the game's files are readable only while it starts, the kit is built at its next launch. <b>Test kit</b> makes a new, unlocked kit with k-inj's bundled ampr-emu-ng, to build on or to compare against a game that runs without one.</div>
+    </div>
+  </details>
+
+  <details class="fold" id="logfold">
+    <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+      Log</summary>
+    <div class="card">
+      <div class="logbar">
+        <label><input type="checkbox" id="logfollow" checked> Follow</label>
+        <span class="grow"></span>
+        <button class="btn" id="logrefresh">Refresh</button>
+      </div>
+      <pre class="log" id="log"></pre>
+    </div>
+  </details>
+
+  <details class="fold" id="storefold">
+    <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+      Storage <span class="count" id="storecount"></span></summary>
+    <div class="card list">
+      <div id="storage"><div class="empty">Loading…</div></div>
+      <div class="note">What k-inj keeps in <code>/data/k-inj</code>. The log and Measure runs keep themselves in bounds; kits stay until you delete them, and <b>Delete kit</b> removes a kit's <code>.prev</code> with it.</div>
+    </div>
+  </details>
+
+  <footer>Changes apply the next time a game starts. Running games keep what they launched with.</footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var open = {};          // tid -> details expanded
+  var last = {};          // section -> last rendered JSON
+  var busy = false;
+  var failures = 0;
+
+  var ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  var ICON_UNLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>';
+  var ICON_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function size(n) {
+    if (n >= 1048576) return (n / 1048576).toFixed(2) + " MB";
+    if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+    return n + " B";
+  }
+  function uptime(s) {
+    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+    return h ? h + " h " + m + " min" : m ? m + " min" : s + " s";
+  }
+  function when(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    return isNaN(d) ? iso : d.toLocaleString();
+  }
+  function icon(tid, cls) {
+    return '<img class="icon' + (cls ? " " + cls : "") + '" alt="" src="/icon/' + esc(tid) +
+      '" onerror="this.outerHTML=\'<div class=&quot;icon' + (cls ? " " + cls : "") + '&quot;>' + esc(tid.slice(0, 4)) + '</div>\'">';
+  }
+
+  var toastTimer;
+  function toast(msg, err) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.className = "toast show" + (err ? " err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = "toast" + (err ? " err" : ""); }, 3200);
+  }
+
+  function post(path) {
+    return fetch(path, { method: "POST", headers: { "X-KInj": "1" } }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+        return j;
+      });
+    });
+  }
+
+  /* Builds seen in kits so far, by full SHA-256. */
+  var PARTS = [];   /* bundled libraries, from /api/status */
+  var LIB = [];     /* the library's current builds */
+  var NOTES = {};   /* sha256 -> note */
+  var KNOWN = {
+    "7ca61afc444f0b44d2f005506dde16cb43e74dae4b1e045323b291b8db1c3d5d": "ampr-emu-ng 0.5.1",
+    "69e6c4d5e4f5fb83c9e01815db5861c4c75734acbf4595cafa50d4c218116d1a": "backport ampr_emu (423 KB)",
+    "0aadd31dbe72c080d18f710fac6faf79d8fc99546c2d622f8d12cadae94a1e37": "backport ampr_emu (304 KB)",
+    "f5fdb0ed6cc7413e6dcac79a62e0efd8cfbae04cca0bf932e7a741aed850d213": "PlayGo stub 0.6",
+    "35c437b7e9365e3183974ab5bfbf489ea1db12b7f711c829813ff14ce4d1790e": "PlayGo stub (shipped with backports, 17,741 B)",
+    "53e485e22970c693ab70c05bd78b8f627442ed41ca9a49692b38615046494a6b": "DLC emulator 0.3",
+    "3f1826f20e174ff0f7aaa8d7f3f7e386dfcca1136c9e4c0e72a49e041c0b1488": "DLC emulator 0.3",
+    "1e31ddbe4809b7c5ec117e9b7e1227befe757c31d1f5f73e6c7d5a3d2d238973": "DLC emulator 0.3"
+  };
+
+  /* Compares the version numbers at the end of two build labels: <0 when a is older than b, 0 when
+     either has none (unknown order, treated as an update). */
+  function verCmp(a, b) {
+    var re = /(\d+(?:\.\d+)+)\s*$/, x = re.exec(a || ""), y = re.exec(b || "");
+    if (!x || !y) return 0;
+    var p = x[1].split(".").map(Number), q = y[1].split(".").map(Number);
+    for (var i = 0; i < Math.max(p.length, q.length); i++) {
+      var d = (p[i] || 0) - (q[i] || 0);
+      if (d) return d;
+    }
+    return 0;
+  }
+
+
+  /* ---------- identity of a local file (same reading as ident.c) ---------- */
+  function sha256hex(buf) {
+    var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    var b = new Uint8Array(buf), n = b.length, total = ((n + 9 + 63) >> 6) << 6;
+    var m = new Uint8Array(total); m.set(b); m[n] = 0x80;
+    var bits = n * 8, dv = new DataView(m.buffer);
+    dv.setUint32(total - 4, bits >>> 0); dv.setUint32(total - 8, Math.floor(bits / 4294967296));
+    var w = new Uint32Array(64);
+    for (var o = 0; o < total; o += 64) {
+      for (var i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (i = 16; i < 64; i++) {
+        var a1 = w[i - 15], a2 = w[i - 2];
+        var s0 = ((a1 >>> 7) | (a1 << 25)) ^ ((a1 >>> 18) | (a1 << 14)) ^ (a1 >>> 3);
+        var s1 = ((a2 >>> 17) | (a2 << 15)) ^ ((a2 >>> 19) | (a2 << 13)) ^ (a2 >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      var A = H[0], B = H[1], C = H[2], D = H[3], E = H[4], F = H[5], G = H[6], Hh = H[7];
+      for (i = 0; i < 64; i++) {
+        var S1 = ((E >>> 6) | (E << 26)) ^ ((E >>> 11) | (E << 21)) ^ ((E >>> 25) | (E << 7));
+        var t1 = (Hh + S1 + ((E & F) ^ (~E & G)) + K[i] + w[i]) >>> 0;
+        var S0 = ((A >>> 2) | (A << 30)) ^ ((A >>> 13) | (A << 19)) ^ ((A >>> 22) | (A << 10));
+        var t2 = (S0 + ((A & B) ^ (A & C) ^ (B & C))) >>> 0;
+        Hh = G; G = F; F = E; E = (D + t1) >>> 0; D = C; C = B; B = A; A = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + A) >>> 0; H[1] = (H[1] + B) >>> 0; H[2] = (H[2] + C) >>> 0; H[3] = (H[3] + D) >>> 0;
+      H[4] = (H[4] + E) >>> 0; H[5] = (H[5] + F) >>> 0; H[6] = (H[6] + G) >>> 0; H[7] = (H[7] + Hh) >>> 0;
+    }
+    return H.map(function (x) { return ("0000000" + x.toString(16)).slice(-8); }).join("");
+  }
+
+  function identOf(buf) {
+    var b = new Uint8Array(buf), dv = new DataView(buf), id = { module: "", mver: "", sdk: "", build: "", embedded: "", exports: "" };
+    function u16(o) { return dv.getUint16(o, true); }
+    function u32(o) { return dv.getUint32(o, true); }
+    function u64(o) { return u32(o) + u32(o + 4) * 4294967296; }
+    function str(arr, o, max) { var e = o; while (e < arr.length && e - o < max && arr[e]) e++; return String.fromCharCode.apply(null, arr.subarray(o, e)); }
+    /* embedded ampr-emu-ng version */
+    var key = [97,109,112,114,45,101,109,117,45,110,103,32];
+    outer: for (var i = 0; i + key.length < b.length; i++) {
+      for (var k = 0; k < key.length; k++) if (b[i + k] !== key[k]) continue outer;
+      var v = "", j = i + key.length;
+      while (j < b.length && /[0-9a-z.\-]/.test(String.fromCharCode(b[j])) && v.length < 20) v += String.fromCharCode(b[j++]);
+      if (/^\d/.test(v) && v.length >= 3) { id.embedded = "ampr-emu-ng " + v; break; }
+    }
+    try {
+      if (b.length < 0x40) return id;
+      var plain = u32(0) === 0x464c457f;
+      if (!plain && u32(0) !== 0x1D3D154F && u32(0) !== 0xEEF51454) return id;   /* PS4- or PS5-style SELF */
+      var ne = plain ? 0 : u16(0x18), eo = plain ? 0 : 0x20 + ne * 32;
+      if (u32(eo) !== 0x464c457f) return id;
+      var phoff = u64(eo + 0x20), phnum = u16(eo + 0x38), seg = [];
+      for (i = 0; i < phnum; i++) {
+        var p = eo + phoff + i * 56;
+        seg.push({ type: u32(p), off: u64(p + 8), va: u64(p + 16), fsz: u64(p + 32), d: null });
+      }
+      if (plain) {   /* libraries taken out of firmware: segments at their own offsets */
+        seg.forEach(function (s) { if (s.off + s.fsz <= b.length) s.d = b.subarray(s.off, s.off + s.fsz); });
+      }
+      for (i = 0; i < ne; i++) {
+        var en = 0x20 + i * 32, props = u64(en), idx = Math.floor(props / 1048576) & 0xfff, off = u64(en + 8), fsz = u64(en + 16);
+        if ((props & 0x800) && !(props & 0xA) && idx < seg.length && off + fsz <= b.length) seg[idx].d = b.subarray(off, off + fsz);
+      }
+      seg.forEach(function (s, i) {
+        if (s.d) return;
+        seg.forEach(function (q, j) {
+          if (!s.d && j !== i && q.d && q.type !== 0 && s.off >= q.off && s.off + s.fsz <= q.off + q.d.length) s.d = q.d.subarray(s.off - q.off, s.off - q.off + s.fsz);
+        });
+      });
+      seg.forEach(function (s) {
+        if (!s.d) return;
+        var sd = new DataView(s.d.buffer, s.d.byteOffset, s.d.byteLength);
+        if (s.type === 0x61000002 && s.d.length >= 0x18 && sd.getUint32(8, true) === 0x3C13F4BF) {
+          var sdk = sd.getUint32(0x10, true);
+          id.sdk = (sdk >>> 24).toString(16) + "." + ("0" + ((sdk >>> 16) & 0xff).toString(16)).slice(-2);
+        }
+        if (s.type === 0x6FFFFF00 && s.d.length > 12) {
+          var path = str(s.d, 12, 255), o2 = path.indexOf("/out/"), jb = /\/Build\/(J[^\/]+)/.exec(path);
+          if (jb) id.build = "Sony build " + jb[1];
+          else if (o2 >= 0) {
+            var proj = path.slice(0, o2).split("/").pop(), cfg = path.slice(o2 + 5).split("/")[0];
+            id.build = /\.s?prx$/i.test(cfg) ? proj + " (no build configuration)" : proj + " / " + cfg;
+          } else id.build = path;
+        }
+      });
+      var dyn = seg.filter(function (s) { return s.type === 2 && s.d; })[0];
+      if (dyn) {
+        var dd = new DataView(dyn.d.buffer, dyn.d.byteOffset, dyn.d.byteLength), strva = 0, strsz = 0, ents = [];
+        for (k = 0; k + 16 <= dyn.d.length; k += 16) {
+          var tag = dd.getUint32(k, true) + dd.getUint32(k + 4, true) * 4294967296, lo = dd.getUint32(k + 8, true), hi = dd.getUint32(k + 12, true);
+          ents.push([tag, lo, hi]);
+          if (tag === 5) strva = lo + hi * 4294967296;
+          if (tag === 10) strsz = lo;
+        }
+        var strs = null;
+        seg.forEach(function (q) { if (q.type === 1 && q.d && strva >= q.va && strva + strsz <= q.va + q.d.length) strs = q.d.subarray(strva - q.va, strva - q.va + strsz); });
+        if (strs) ents.forEach(function (e) {
+          if (e[1] >= strs.length) return;
+          if (e[0] === 0x61000043 && !id.module) { id.module = str(strs, e[1], 64); id.mver = (e[2] & 0xff) + "." + ((e[2] >>> 8) & 0xff); }
+          if (e[0] === 0x61000047) id.exports += (id.exports ? ", " : "") + str(strs, e[1], 64);
+        });
+      }
+    } catch (ex) { /* identity is a help, never a gate */ }
+    return id;
+  }
+
+  window.__kinj = { identOf: identOf, sha256hex: sha256hex };   /* for checking the reader against the console's */
+
+  function idLine(id) {
+    if (!id) return "";
+    var bits = [];
+    if (id.module) bits.push(esc(id.module) + (id.mver ? " " + esc(id.mver) : ""));
+    if (id.sdk) bits.push("SDK " + esc(id.sdk));
+    if (id.embedded) bits.push(esc(id.embedded));
+    else if (id.build) bits.push(esc(id.build));
+    return bits.join(" · ");
+  }
+
+  /* One side of the swap panel: {name, label, note, ident, size, sha} or null (nothing there). */
+  function sideHtml(title, x, other) {
+    if (!x) return '<div class="side"><h4>' + title + '</h4><div style="color:var(--muted)">Nothing: the game uses the console\'s own library.</div></div>';
+    var id = x.ident || {}, oid = (other && other.ident) || {};
+    function row(k, v, ov) { return '<span>' + k + '</span><span' + (other && (v || "") !== (ov || "") ? ' class="diff"' : '') + '>' + (v ? esc(v) : '–') + '</span>'; }
+    return '<div class="side"><h4>' + title + '</h4><div class="kv2">' +
+      row("Name", x.label, other && other.label) +
+      row("Module", id.module ? id.module + " " + id.mver : "", oid.module ? oid.module + " " + oid.mver : "") +
+      row("SDK", id.sdk, oid.sdk) +
+      row("Version", id.embedded, oid.embedded) +
+      row("Build", id.build, oid.build) +
+      row("Size", x.size != null ? size(x.size) : "", other && other.size != null ? size(other.size) : "") +
+      row("SHA-256", x.sha ? x.sha.slice(0, 16) + "…" : "", other && other.sha ? other.sha.slice(0, 16) + "…" : "") +
+      (x.note ? '<span>Note</span><span>' + esc(x.note) + '</span>' : '') +
+      '</div></div>';
+  }
+
+  /* Shows what is there and what would replace it; resolves true on Swap. */
+  function confirmSwap(title, fileName, from, to) {
+    return new Promise(function (resolve) {
+      var warn = "";
+      var fm = from && from.ident && from.ident.module, tm = to && to.ident && to.ident.module;
+      var want = fileName.replace(/\.s?prx$/i, "");
+      if (from && to && from.sha && to.sha && from.sha === to.sha) warn = '<div class="warnbox ok">Same build: nothing would change.</div>';
+      else if (tm && tm.toLowerCase() !== want.toLowerCase())
+        warn = '<div class="warnbox bad">This file is <b>' + esc(tm) + '</b>, but it would be loaded as <b>' + esc(want) + '</b>. The game would not find the functions it expects there.</div>';
+      else if (fm && tm && from.ident.sdk && to.ident.sdk && from.ident.sdk !== to.ident.sdk)
+        warn = '<div class="warnbox warn">Built against a different SDK (' + esc(from.ident.sdk) + ' → ' + esc(to.ident.sdk) + ').</div>';
+      else if (to && !tm && !(to.ident && to.ident.embedded))
+        warn = '<div class="warnbox warn">This file says nothing about what it is (no module name, version or build path).</div>';
+      var bg = document.createElement("div");
+      bg.className = "modal-bg";
+      bg.innerHTML = '<div class="modal" role="dialog" aria-modal="true"><h3>' + esc(title) + '</h3>' +
+        '<div class="sub">' + esc(fileName) + ' · applies from the next launch; the original is kept and can be restored.</div>' +
+        '<div class="swap">' + sideHtml("Now", from, to) + '<div class="arrow">→</div>' + sideHtml("After", to, from) + '</div>' + warn +
+        '<div class="actions"><button class="btn" data-r="0">Cancel</button><button class="btn primary" data-r="1">' +
+        (warn.indexOf("warnbox bad") >= 0 ? (from ? "Swap anyway" : "Add anyway") : to ? (from ? "Swap" : "Add") : "Remove") + '</button></div></div>';
+      function done(r) { document.removeEventListener("keydown", key); bg.remove(); resolve(r); }
+      function key(ev) { if (ev.key === "Escape") done(false); }
+      bg.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-r]");
+        if (b) done(b.getAttribute("data-r") === "1");
+        else if (ev.target === bg) done(false);
+      });
+      document.addEventListener("keydown", key);
+      document.body.appendChild(bg);
+      bg.querySelector(warn.indexOf("warnbox bad") >= 0 ? '[data-r="0"]' : '[data-r="1"]').focus();   /* risky: Cancel has focus */
+    });
+  }
+
+  /* What a kit file is now, for the panel. */
+  function kitSide(f) {
+    if (!f || f.status === "removed") return null;
+    return { label: KNOWN[f.sha256] || "", note: NOTES[f.sha256] || "", ident: f.ident, size: f.size, sha: f.sha256 };
+  }
+  function readLocal(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () {
+        var sha = sha256hex(r.result);
+        resolve({ label: KNOWN[sha] || "", note: NOTES[sha] || "", ident: identOf(r.result), size: file.size, sha: sha });
+      };
+      r.onerror = function () { reject(r.error); };
+      r.readAsArrayBuffer(file);
+    });
+  }
+  function librarySide(fileName) {
+    var l = (LIB || []).filter(function (x) { return x.file.toLowerCase() === fileName.toLowerCase(); })[0];
+    return l ? { label: l.label, note: NOTES[l.sha256] || "", ident: l.ident, size: l.size, sha: l.sha256 } : null;
+  }
+
+  function pickFile(cb) {
+    var inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = ".sprx,.prx";
+    inp.onchange = function () { if (inp.files[0]) cb(inp.files[0]); };
+    inp.click();
+  }
+  function upload(tid, name, file) {
+    toast("Uploading " + file.name + "…");
+    return fetch("/api/upload?tid=" + encodeURIComponent(tid) + "&name=" + encodeURIComponent(name), {
+      method: "POST", headers: { "X-KInj": "1", "Content-Type": "application/octet-stream" }, body: file
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+        return j;
+      });
+    });
+  }
+
+  var ICON_DL_BTN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
+  function stamp() {
+    var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes());
+  }
+  function backupUrl(tid) {
+    return "/api/backup?" + (tid ? "tid=" + encodeURIComponent(tid) + "&" : "") + "stamp=" + stamp();
+  }
+
+  function kitRow(k) {
+    var title = k.name || k.tid;
+    var tags = [];
+    if (k.active) tags.push('<span class="tag run">Running</span>');
+    tags.push(k.locked ? '<span class="tag">' + ICON_LOCK + 'Locked</span>'
+                       : '<span class="tag warn">' + ICON_UNLOCK + 'Unlocked</span>');
+    if (!k.installed) tags.push('<span class="tag bad">Not installed</span>');
+    else if (k.kit_version && k.game_version && k.kit_version !== k.game_version)
+      tags.push('<span class="tag warn">Game updated since the kit was made</span>');
+    if (!k.ready) tags.push('<span class="tag bad">Kit is empty</span>');
+    if (k.source === "emulator-only test kit") tags.push('<span class="tag">Test kit</span>');
+    if (k.changed) {
+      var diffs = k.files.filter(function (f) { return f.status && f.status !== "original"; })
+        .map(function (f) { return f.name + " (" + f.status + ")"; });
+      tags.push('<span class="tag warn" title="' + esc(diffs.length ? "Differs from the kit as made: " + diffs.join(", ") :
+        (k.source === "test kit" ? "A test kit: made by hand" : "A recorded file is missing")) + '">' +
+        (k.source === "test kit" && !diffs.length ? "Test kit" : "Changed by hand") + '</span>');
+    }
+    var offFiles = k.files.filter(function (f) { return f.on === false && f.status !== "removed" && f.status !== "missing"; });
+    if (offFiles.length) tags.push('<span class="tag warn" title="' + esc(offFiles.map(function (f) { return f.name; }).join(", ")) + '">' +
+      offFiles.length + ' file' + (offFiles.length === 1 ? "" : "s") + ' left out</span>');
+
+    var meta = '<span class="tid">' + esc(k.tid) + '</span>';
+    if (k.kit_version) meta += '<span>Kit v' + esc(k.kit_version) + '</span>';
+    if (k.game_version && k.game_version !== k.kit_version) meta += '<span>Game v' + esc(k.game_version) + '</span>';
+    var present = k.files.filter(function (f) { return f.status !== "removed" && f.status !== "missing"; }).length;
+    meta += '<span>' + present + ' file' + (present === 1 ? "" : "s") + '</span>';
+
+    var files = k.files.slice().sort(function (a, b) { return a.name.localeCompare(b.name); })
+      .map(function (f) {
+        var removed = f.status === "removed" || f.status === "missing";
+        var known = KNOWN[f.sha256] ? '<span class="known">' + esc(KNOWN[f.sha256]) + '</span>' : '';
+        var st = f.status && f.status !== "original"
+          ? '<span class="st ' + f.status + '">' + ({ changed: "changed", added: "added", removed: "removed", missing: "missing: deleted outside k-inj" }[f.status] || f.status) + '</span>' : '';
+        var acts = "";
+        var older = f.update && verCmp(f.update, KNOWN[f.sha256]) < 0;
+        if (f.update) st += '<span class="st changed" title="The library holds a different build of this file">library: ' + esc(f.update) + (older ? " (older)" : "") + '</span>';
+        if (f.update && !k.locked && !k.active) acts += '<button class="linkbtn" data-act="libupdate" data-name="' + esc(f.name) + '">' +
+          (older ? "Use library build (older)" : "Update to library build") + '</button>';
+        if (!k.locked && !k.active) {
+          if (!removed) acts += '<button class="linkbtn" data-act="replace" data-name="' + esc(f.name) + '">Replace</button>';
+          if (f.original_kept) acts += '<button class="linkbtn" data-act="restore" data-name="' + esc(f.name) + '">Restore original</button>';
+          if (!removed) acts += '<button class="linkbtn danger" data-act="remove" data-name="' + esc(f.name) + '">Remove</button>';
+        }
+        var ins = INSIGHT[k.tid] || {};
+        var nf = ins.needs && ins.needs.files.filter(function (x) { return x.name.toLowerCase() === f.name.toLowerCase(); })[0];
+        if (nf) st += '<span class="st ' + ({ needed: "need", emulator: "need", maybe: "maybe", unused: "unused", broken: "broken" }[nf.status] || "") +
+          '" title="' + esc(nf.verdict) + '">' + esc(NEED_LABEL[nf.status] || nf.status) + '</span>';
+        if (ins.loaded && !ins.loaded.none && ins.loaded.kit && f.on !== false && !removed) {
+          var lm = ins.loaded.modules.filter(function (m) { return m.name.toLowerCase() === f.name.toLowerCase() && m.from === "kit"; })[0];
+          st += lm ? '<span class="st" title="Loaded ' + lm.first_s + ' s after the game started">loaded on the last run</span>'
+                   : '<span class="st notloaded" title="Not seen in the game during its last run (checked up to ' + ins.loaded.checked_s + ' s)">not loaded on the last run</span>';
+        }
+        var idl = idLine(f.ident), note = NOTES[f.sha256];
+        return '<tr class="' + (f.on === false ? "off" : "") + '"><td>' + esc(f.name) + known +
+          (idl ? '<div class="idl">' + idl + '</div>' : '<div class="idl">no identity in the file</div>') +
+          (note ? '<div class="note">' + esc(note) + '</div>' : '') +
+          (st ? '<div class="sttags">' + st + '</div>' : '') + '</td>' +
+          '<td class="h" title="sha256 ' + esc(f.sha256 || "") + '">' + esc((f.sha256 || "").slice(0, 8)) +
+          '<br><button class="linkbtn" style="padding:0;font-size:11.5px" data-act="name" data-name="' + esc(f.name) + '">Name…</button></td>' +
+          '<td class="sz">' + size(f.size) + '</td><td class="fa">' + acts + '</td>' +
+          '<td class="fsw">' + (removed ? '' : '<button class="sw small" role="switch" data-act="file" data-name="' + esc(f.name) + '" aria-checked="' + (f.on !== false) +
+          '" aria-label="Use ' + esc(f.name) + '"></button>') + '</td></tr>';
+      }).join("");
+
+    return '<div class="row' + (open[k.tid] ? " open" : "") + '" data-tid="' + esc(k.tid) + '">' +
+      '<div class="main">' + icon(k.tid) +
+        '<div class="info"><div class="name">' + esc(title) + '</div><div class="meta">' + meta + '</div>' +
+        '<div class="tags">' + tags.join("") + '</div></div>' +
+        '<span class="swlabel">' + (k.enabled ? "On" : "Off") + '</span>' +
+        '<button class="sw" role="switch" data-act="enable" aria-checked="' + k.enabled + '" aria-label="Inject ' + esc(title) + '"' +
+          (k.ready ? "" : " disabled") + '></button>' +
+        '<button class="more" data-act="more" aria-label="Details">' + ICON_CHEV + '</button>' +
+      '</div>' +
+      '<div class="detail">' +
+        '<table class="files">' + files + '</table>' +
+        '<div class="kv">File switches apply from the next launch. A file switched off is left out of the mount; the kit itself is not changed. Hashes are the first 8 characters of each file\'s SHA-256 (hover for all of it).</div>' +
+        '<div class="actions"><button class="btn" data-act="loaded" title="Which libraries the game had loaded on its last run, and from where">What it loaded</button>' +
+          '<button class="btn" data-act="needs" title="What the game imports from each kit file, and whether the console\'s own copy has it">Why each file is needed</button>' +
+          (k.build && k.build.staged
+            ? '<span class="tag warn" title="Built while the game ran; the kit cannot change while it is mounted">Rebuilt: replaces the kit when the game closes</span><button class="linkbtn" data-act="rebuildcancel">Discard</button>'
+          : k.build && k.installed && !k.locked
+            ? (k.build.queued
+                ? '<span class="tag warn" title="Built 5 s into the next launch">Rebuild queued</span><button class="linkbtn" data-act="rebuildcancel">Cancel</button>'
+                : '<button class="btn" data-act="rebuild" title="' + esc(k.build.from ? k.build.path : "The game's files are readable only while it starts: the kit is rebuilt at the next launch") + '">' +
+                  (k.build.from ? "Rebuild from game" : "Rebuild at next launch") + '</button>')
+            : '') +
+        '</div>' + insightHtml(k) +
+        (k.locked ? '<div class="kv">Unlock the kit to add, replace or remove files.</div>'
+                  : (k.active ? '<div class="kv">Close the game to change files.</div>'
+                              : '<div class="actions"><button class="btn" data-act="add">Add a file…</button>' +
+                                (PARTS.length ? '<select class="btn" data-act="addpart" aria-label="Add a bundled library"><option value="">Add from k-inj…</option>' +
+                                  PARTS.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.label) + ' (' + esc(p.files.join(", ")) + ')</option>'; }).join("") +
+                                  '</select>' : '') + '</div>')) +
+        (k.imported_at ? '<div class="kv">' + ({ "backport folder": "Built from the backport folder", "game package": "Built from the installed game", "emulators only": "Built from the game (emulators only)" }[k.source] || "Imported") +
+          ' <b>' + esc(when(k.imported_at)) + '</b>' + (k.imported_by ? ' by ' + esc(k.imported_by) : '') + '</div>' : '') +
+        (k.has_prev ? '<div class="kv">The kit it replaced is kept as <b>' + esc(k.tid) + '.prev</b></div>' : '') +
+        '<div class="actions">' +
+          (k.locked
+            ? '<button class="btn" data-act="unlock">' + ICON_UNLOCK + 'Unlock</button>'
+            : '<button class="btn" data-act="lock">' + ICON_LOCK + 'Lock</button>') +
+          '<a class="btn" data-act="backup" href="' + backupUrl(k.tid) + '" title="This kit and its switches, in one zip">' + ICON_DL_BTN + 'Download backup</a>' +
+          (!k.locked && !k.active ? '<span class="grow"></span><button class="btn danger" data-act="kitdelete" title="Delete this kit and its .prev from the console">Delete kit</button>' : '') +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  var NEED_LABEL = { needed: "needed", maybe: "maybe not needed", unused: "nothing imports it", broken: "missing functions", unknown: "need unknown", emulator: "emulator" };
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  function insightHtml(k) {
+    var ins = INSIGHT[k.tid];
+    if (!ins || !ins.show) return "";
+    var h = '<div class="insight">';
+    if (ins.show === "loaded") {
+      var L = ins.loaded;
+      if (!L || L.none) {
+        h += '<h4>What it loaded</h4><div>No run recorded yet. Start the game: k-inj checks what it loaded at 5 s, 30 s, 2 min and 10 min, then every 10 min.</div>';
+      } else {
+        var by = { kit: [], console: [], game: [], system: [] };
+        L.modules.forEach(function (m) { (by[m.from] || by.system).push(m.name); });
+        var notl = L.kit_files.filter(function (n) { return !L.modules.some(function (m) { return m.from === "kit" && m.name.toLowerCase() === n.toLowerCase(); }); });
+        h += '<h4>What it loaded on the last run</h4><div class="src">Started ' + esc(when(L.started)) + ', checked up to ' + L.checked_s + ' s' +
+          (L.running ? ' (still running)' : ' (it has closed since)') + '; injection was ' + (L.kit ? 'on' + (L.files_off ? ', left out: ' + esc(L.files_off) : '') : 'off') + '.</div>' +
+          (L.kit ? '<div><b>From the kit</b> (' + by.kit.length + '): ' + (esc(by.kit.join(", ")) || "none") + '</div>' : '') +
+          (notl.length ? '<div><b>Kit files not loaded</b>: ' + esc(notl.join(", ")) + ' — the game did not open them, so far.</div>' : '') +
+          '<div><b>The console\'s own copies</b> (' + by.console.length + '): ' + (esc(by.console.join(", ")) || "none") + '</div>' +
+          '<div><b>The game\'s own</b> (' + by.game.length + '): ' + (esc(by.game.join(", ")) || "none") + '</div>' +
+          (by.system.length ? '<div><b>Other</b> (' + by.system.length + '): ' + esc(by.system.join(", ")) + '</div>' : '');
+      }
+    } else if (ins.show === "needs" && ins.needs) {
+      var N = ins.needs, g = N.game;
+      h += '<h4>Why each file is needed</h4><div class="src">' +
+        (g.eboot ? 'Game files read: ' + esc(g.eboot.replace(/\/eboot\.bin$/, "")) :
+          g.saved_at ? 'The game\'s imports as saved ' + esc(when(new Date(g.saved_at * 1000).toISOString())) + ' (its own files are readable only while it starts or runs).' :
+          'The game\'s own files are not readable now (they are while it starts or runs), and none are saved yet: start the game once.') + '</div>';
+      N.files.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).forEach(function (f) {
+        var who = f.needed_by.map(function (w) { return esc(w.name) + ' (' + w.n + ')'; }).join(", ");
+        h += '<div class="why"><b>' + esc(f.name) + '</b> <span class="tag' + (f.status === "broken" ? " bad" : f.status === "needed" || f.status === "emulator" ? "" : " warn") + '">' +
+          esc(NEED_LABEL[f.status] || f.status) + '</span>' + (f.emulator && f.status !== "emulator" ? ' <span class="tag">emulator</span>' : '') + (f.on ? '' : ' <span class="tag warn">switched off</span>') +
+          '<div>' + esc(f.verdict) + '</div>' +
+          (f.functions ? '<div class="who">' + plural(f.functions, "function") + ' imported from it, by ' + who + '.' +
+            (f.console ? ' The console\'s copy exports ' + f.console.exports + ' (' + esc(f.console.source) + ').' : '') + '</div>' : '') +
+          (f.missing_console.length ? '<details><summary>Functions the console\'s copy lacks (' + f.console.missing + ')</summary><code>' + esc(f.missing_console.join(" ")) + (f.console.missing > f.missing_console.length ? ' …' : '') + '</code></details>' : '') +
+          (f.missing_kit.length ? '<details open><summary>Functions this file lacks (' + f.kit_missing + ')</summary><code>' + esc(f.missing_kit.join(" ")) + (f.kit_missing > f.missing_kit.length ? ' …' : '') + '</code></details>' : '') +
+          (!f.console && f.console_has && f.status === "unknown" && f.functions ? '<div class="actions" style="margin-top:4px"><button class="btn" data-act="syslib" data-name="' + esc(f.name) + '" title="Loads the console\'s copy into k-inj without starting it, to read its function list">Read console copy</button></div>' : '') +
+          '</div>';
+      });
+      if (N.console_libs.length) h += '<div class="why"><b>The game also uses from the console</b><div class="who">' +
+        N.console_libs.map(function (c) { return esc(c.module) + ' (' + c.functions + ')'; }).join(", ") + '</div></div>';
+      h += '<div class="src">Counts are distinct functions (by NID). A file can still be loaded by name at run time: "What it loaded" shows what really happened.</div>';
+    }
+    return h + '<div class="actions" style="margin-top:6px"><button class="linkbtn" data-act="hideins">Hide</button></div></div>';
+  }
+  function showInsight(tid, which) {
+    var ins = INSIGHT[tid] = INSIGHT[tid] || {};
+    var url = which === "loaded" ? "/api/loaded?tid=" : "/api/needs?tid=";
+    toast(which === "loaded" ? "Reading the last run…" : "Reading the game's and the kit's imports…");
+    return fetch(url + encodeURIComponent(tid), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.ok === false) throw new Error(j.error || "failed");
+      ins[which] = j;
+      if (which === "needs" && !ins.loaded) return fetch("/api/loaded?tid=" + encodeURIComponent(tid), { cache: "no-store" })
+        .then(function (r) { return r.json(); }).then(function (l) { ins.loaded = l; });
+    }).then(function () {
+      ins.show = which;
+      open[tid] = true;
+      last.kits = null;
+      if (LAST_S) render(LAST_S);
+    }).catch(function (e) { toast("Failed: " + e.message, true); });
+  }
+
+  function byName(a, b) {
+    if (a.installed !== b.installed) return a.installed ? -1 : 1;
+    return (a.name || a.tid).localeCompare(b.name || b.tid);
+  }
+
+  function renderLibrary(s) {
+    var lib = s.library || [];
+    var pending = {};
+    s.kits.forEach(function (k) { k.files.forEach(function (f) { if (f.update) pending[f.name.toLowerCase()] = (pending[f.name.toLowerCase()] || 0) + 1; }); });
+    var lj = JSON.stringify([lib, pending]);
+    if (lj === last.library) return;
+    last.library = lj;
+    $("libcount").textContent = lib.length ? lib.length + " files" : "";
+    $("library").innerHTML = lib.map(function (l) {
+      var n = pending[l.file.toLowerCase()] || 0;
+      return '<div class="main" data-file="' + esc(l.file) + '"><div class="info">' +
+        '<div class="name" style="font-family:var(--mono);font-size:13.5px">' + esc(l.file) + '</div>' +
+        '<div class="meta"><span>' + esc(l.label) + '</span>' + (idLine(l.ident) ? '<span>' + idLine(l.ident) + '</span>' : '') +
+        '<span class="badge ' + (l.bundled ? "native" : "kit") + '">' + (l.bundled ? "bundled" : "your build") + '</span>' +
+        '<span class="tid" title="sha256 ' + esc(l.sha256) + '">' + esc((l.sha256 || "").slice(0, 8)) + '</span></div></div>' +
+        '<div class="actions" style="margin:0">' +
+        (n ? '<button class="btn primary" data-act="applyall" title="Put this build into every unlocked kit that holds another library build of this file">Apply to kits (' + n + ')</button>' : '') +
+        '<button class="btn" data-act="libupload">Upload new build…</button>' +
+        (l.bundled ? '' : '<button class="btn" data-act="libreset">Reset to bundled</button>') +
+        '</div></div>';
+    }).join('<div style="border-top:1px solid var(--line)"></div>');
+  }
+
+  var KITMAP = {};
+  var PAGE_VERSION = null; // the k-inj version this page came from
+  var INSIGHT = {};       // tid -> {loaded, needs, show}: the reports, kept across re-renders
+  var LAST_S = null;      // the last status, to re-render with a report
+  function render(s) {
+    LAST_S = s;
+    s.kits.forEach(function (k) { KITMAP[k.tid] = k; });
+    if (s.builds) Object.keys(s.builds).forEach(function (h) { KNOWN[h] = s.builds[h]; });
+    if (s.notes && JSON.stringify(s.notes) !== JSON.stringify(NOTES)) { NOTES = s.notes; last.kits = null; }
+    LIB = s.library || [];
+    if (s.library) {
+      var labels = {};
+      s.library.forEach(function (l) { labels[l.id] = labels[l.id] || l.label; });
+      (s.parts || []).forEach(function (p) { if (labels[p.id]) p.label = labels[p.id]; });
+    }
+    if (s.parts && JSON.stringify(s.parts) !== JSON.stringify(PARTS)) { PARTS = s.parts; last.kits = null; }
+    if (s.builds && JSON.stringify(s.builds) !== last.builds) { last.builds = JSON.stringify(s.builds); last.kits = null; }
+    renderLibrary(s);
+    s.kits.sort(byName);
+    s.kits.concat(s.others).forEach(function (k) { if (k.name) M.names[k.tid] = k.name; });
+    $("sub").textContent = "v" + s.version + " · up " + uptime(s.uptime_s);
+
+
+    var running = s.kits.filter(function (k) { return k.active; });
+    var pb = $("playbanner");
+    if (running.length) {
+      pb.textContent = "Playing " + running.map(function (k) { return k.name || k.tid; }).join(", ") + " with its kit mounted.";
+      pb.className = "banner play show";
+    } else {
+      pb.className = "banner play";
+    }
+
+    var on = s.kits.filter(function (k) { return k.enabled; }).length;
+    $("kitcount").textContent = s.kits.length ? on + " of " + s.kits.length + " on" : "";
+    var kj = JSON.stringify(s.kits);
+    if (kj !== last.kits) {
+      last.kits = kj;
+      $("kits").innerHTML = s.kits.length ? s.kits.map(kitRow).join("") :
+        '<div class="empty">No kits yet. Open <b>Games without a kit</b> below: <b>Build kit</b> takes the game\'s own fakelib, <b>Test kit</b> starts from k-inj\'s bundled libraries.</div>';
+    }
+
+    $("othersfold").style.display = s.others.length ? "" : "none";
+    $("othercount").textContent = s.others.length ? "(" + s.others.length + ")" : "";
+    var oj = JSON.stringify(s.others);
+    if (oj !== last.others) {
+      last.others = oj;
+      $("others").innerHTML = s.others.map(function (o) {
+        return '<div class="mini" data-tid="' + esc(o.tid) + '">' + icon(o.tid) + '<span>' + esc(o.name || o.tid) + '</span><span class="tid">' + esc(o.tid) + '</span>' +
+          buildBtn(o) + '<button class="btn" data-act="testkit">Test kit</button></div>';
+      }).join("");
+    }
+  }
+
+  function setConn(ok) {
+    $("dot").className = "dot " + (ok ? "ok" : "bad");
+    $("conn").textContent = ok ? "Connected" : "Console not responding";
+  }
+
+  function refresh() {
+    if (busy) return Promise.resolve();
+    return fetch("/api/status", { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (s) {
+      failures = 0;
+      setConn(true);
+      if (s.version && PAGE_VERSION && s.version !== PAGE_VERSION) { location.reload(); return; }   /* k-inj was updated */
+      PAGE_VERSION = PAGE_VERSION || s.version;
+      render(s);
+    }).catch(function () {
+      if (++failures >= 2) setConn(false);
+    });
+  }
+
+  function act(promise, okMsg) {
+    busy = true;
+    return promise.then(function (j) {
+      if (okMsg) toast(typeof okMsg === "function" ? okMsg(j) : okMsg);
+    }).catch(function (e) {
+      toast("Failed: " + e.message, true);
+    }).then(function () {
+      busy = false;
+      return refresh();
+    });
+  }
+
+  $("kits").addEventListener("change", function (ev) {
+    var sel = ev.target.closest('select[data-act="addpart"]');
+    if (!sel || !sel.value) return;
+    var row = sel.closest(".row"), tid = row.getAttribute("data-tid");
+    var part = PARTS.filter(function (p) { return p.id === sel.value; })[0];
+    sel.value = "";
+    if (!part) return;
+    var kit = KITMAP[tid] || { files: [] }, nm = row.querySelector(".name").textContent;
+    var chain = Promise.resolve(true);
+    part.files.forEach(function (fn) {
+      chain = chain.then(function (ok) {
+        if (!ok) return false;
+        var cur = kit.files.filter(function (x) { return x.name.toLowerCase() === fn.toLowerCase() && x.status !== "removed"; })[0];
+        return confirmSwap((cur ? "Replace " : "Add ") + fn + " in " + nm, fn, kitSide(cur), librarySide(fn));
+      });
+    });
+    chain.then(function (ok) {
+      if (ok) act(post("/api/addpart?tid=" + encodeURIComponent(tid) + "&part=" + encodeURIComponent(part.id)),
+        part.label + " added. Applies from the next launch.");
+    });
+  });
+
+  $("kits").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-act]");
+    if (!b || b.disabled || b.tagName === "SELECT") return;
+    if (b.getAttribute("data-act") === "backup") { b.href = backupUrl(b.closest(".row").getAttribute("data-tid")); toast("Preparing the backup…"); return; }
+    var row = b.closest(".row");
+    var tid = row.getAttribute("data-tid");
+    var name = row.querySelector(".name").textContent;
+    var a = b.getAttribute("data-act");
+    if (a === "more") {
+      open[tid] = !open[tid];
+      row.classList.toggle("open", !!open[tid]);
+      return;
+    }
+    if (a === "loaded" || a === "needs") { showInsight(tid, a); return; }
+    if (a === "hideins") { if (INSIGHT[tid]) INSIGHT[tid].show = null; last.kits = null; if (LAST_S) render(LAST_S); return; }
+    if (a === "syslib") {
+      var sl = b.getAttribute("data-name");
+      if (!confirm("Read the console's own " + sl + "?\n\nk-inj loads it into itself without starting it, reads its function list, and unloads it. Nothing else changes.")) return;
+      b.disabled = true;
+      post("/api/syslib?file=" + encodeURIComponent(sl)).then(function (j) { toast(j.message || "Read"); return showInsight(tid, "needs"); })
+        .catch(function (e) { toast("Failed: " + e.message, true); b.disabled = false; });
+      return;
+    }
+    if (a === "kitdelete") {
+      var kd = KITMAP[tid] || {};
+      if (!confirm("Delete the kit for " + name + "?\n\nThis removes the kit" + (kd.has_prev ? " and its .prev" : "") + " from the console and can't be undone. Download a backup first if you might want it back.\n\n" +
+        (kd.installed ? "The game's switch and file switches are kept, so a kit you build later picks them up." : "The game isn't installed, so its switches are removed too."))) return;
+      act(post("/api/kit_delete?tid=" + encodeURIComponent(tid)), function (j) { return name + ": " + (j.message || "kit deleted"); });
+      return;
+    }
+    if (a === "rebuildcancel") { act(post("/api/build_cancel?tid=" + encodeURIComponent(tid)), ((KITMAP[tid] || {}).build || {}).staged ? "Rebuilt kit discarded; the current kit stays" : "Queued rebuild cancelled"); return; }
+    if (a === "rebuild") {
+      var kb = (KITMAP[tid] || {}).build || {};
+      if (!confirm("Rebuild the kit for " + name + " from the game?\n\nFrom: " + (kb.from ? kb.path : "the installed game, at its next launch (its files are readable only then)") + "\nThe PlayGo stub and the DLC emulator are added when the game needs them. The current kit is kept as " + tid + ".prev, the new one is locked, and file switches stay as they are." + ((KITMAP[tid] || {}).active ? "\n\nThe game is running: the new kit replaces the current one when it closes." : ""))) return;
+      act(post("/api/build?tid=" + encodeURIComponent(tid)), function (j) { return j.message || "Kit rebuilt"; });
+      return;
+    }
+    var kit = KITMAP[tid] || { files: [] };
+    function kitFile(n) { return kit.files.filter(function (x) { return x.name.toLowerCase() === (n || "").toLowerCase(); })[0]; }
+    if (a === "name") {
+      var nf = kitFile(b.getAttribute("data-name"));
+      if (!nf) return;
+      var nl = prompt("Name for this build of " + nf.name + " (" + nf.sha256.slice(0, 8) + ").\nIt shows wherever this exact file appears.", KNOWN[nf.sha256] || "");
+      if (nl === null) return;
+      var nn = prompt("Note (optional), e.g. where it came from or what it fixes:", NOTES[nf.sha256] || "");
+      if (nn === null) nn = NOTES[nf.sha256] || "";
+      act(post("/api/label?sha=" + nf.sha256 + "&file=" + encodeURIComponent(nf.name) + "&label=" + encodeURIComponent(nl) + "&note=" + encodeURIComponent(nn)),
+        "Build " + nf.sha256.slice(0, 8) + " named");
+      return;
+    }
+    if (a === "add" || a === "replace") {
+      var target = b.getAttribute("data-name");
+      pickFile(function (file) {
+        var nm = target || file.name;
+        if (!/\.s?prx$/i.test(nm)) { toast("Pick a .sprx or .prx file", true); return; }
+        readLocal(file).then(function (to) {
+          var cur = kitFile(nm);
+          return confirmSwap((cur && cur.status !== "removed" ? "Replace " : "Add ") + nm + " in " + name, nm, kitSide(cur), to).then(function (go) {
+            if (!go) return;
+            act(upload(tid, nm, file), function (j) { return nm + " " + (cur ? "replaced" : "added") + " (" + (j.sha256 || "").slice(0, 8) + "). Applies from the next launch."; });
+          });
+        }).catch(function (e) { toast("Cannot read " + file.name + ": " + e, true); });
+      });
+      return;
+    }
+    if (a === "libupdate") {
+      var un = b.getAttribute("data-name");
+      confirmSwap("Update " + un + " in " + name, un, kitSide(kitFile(un)), librarySide(un)).then(function (go) {
+        if (go) act(post("/api/part_apply?tid=" + encodeURIComponent(tid) + "&file=" + encodeURIComponent(un)),
+          un + " updated to the library build. Applies from the next launch.");
+      });
+      return;
+    }
+    if (a === "remove") {
+      var rn = b.getAttribute("data-name");
+      confirmSwap("Remove " + rn + " from " + name, rn, kitSide(kitFile(rn)), null).then(function (go) {
+        if (go) act(post("/api/file_remove?tid=" + encodeURIComponent(tid) + "&name=" + encodeURIComponent(rn)), rn + " removed");
+      });
+      return;
+    }
+    if (a === "restore") {
+      var on2 = b.getAttribute("data-name"), cf = kitFile(on2), o = cf && cf.original;
+      var origSide = o ? { label: KNOWN[o.sha256] || "", note: NOTES[o.sha256] || "", ident: o.ident, size: o.size, sha: o.sha256 } : null;
+      confirmSwap("Restore the original " + on2 + " in " + name, on2, kitSide(cf), origSide).then(function (go) {
+        if (go) act(post("/api/file_restore?tid=" + encodeURIComponent(tid) + "&name=" + encodeURIComponent(on2)), on2 + " restored to the original");
+      });
+      return;
+    }
+    if (a === "file") {
+      var fon = b.getAttribute("aria-checked") !== "true";
+      var fname = b.getAttribute("data-name");
+      b.setAttribute("aria-checked", String(fon));
+      b.disabled = true;
+      act(post("/api/file?tid=" + encodeURIComponent(tid) + "&name=" + encodeURIComponent(fname) + "&on=" + (fon ? 1 : 0)),
+        fname + (fon ? " on" : " off") + ". Applies from the next launch.");
+      return;
+    }
+    if (a === "enable") {
+      var on = b.getAttribute("aria-checked") !== "true";
+      b.setAttribute("aria-checked", String(on));
+      b.disabled = true;
+      var running = row.querySelector(".tag.run");
+      act(post("/api/enable?tid=" + encodeURIComponent(tid) + "&on=" + (on ? 1 : 0)),
+        name + (on ? " on" : " off") + (running ? ". Applies from the next launch." : ""));
+    } else if (a === "unlock") {
+      if (!confirm("Unlock the kit for " + name + "?\n\nWhile unlocked you can add, replace or remove its files, or rebuild it from the game (the old kit is kept as .prev).")) return;
+      act(post("/api/lock?tid=" + encodeURIComponent(tid) + "&on=0"), name + " unlocked");
+    } else if (a === "lock") {
+      act(post("/api/lock?tid=" + encodeURIComponent(tid) + "&on=1"), name + " locked");
+    }
+  });
+
+  $("backupall").addEventListener("click", function () { this.href = backupUrl(""); toast("Preparing the backup of every kit…"); });
+  $("restorebtn").addEventListener("click", function () {
+    var inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = ".zip";
+    inp.onchange = function () {
+      var f = inp.files[0];
+      if (!f) return;
+      if (!confirm("Restore from " + f.name + "?\n\nEach kit in it is put back exactly as backed up, with its switches; the kit it replaces is kept as .prev. Every file is checked against the backup's hashes first; if anything is off, nothing changes. Only k-inj backups are accepted.")) return;
+      toast("Restoring " + f.name + "…");
+      act(fetch("/api/restore", { method: "POST", headers: { "X-KInj": "1", "Content-Type": "application/zip" }, body: f }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+          return j;
+        });
+      }), function (j) { return j.message ? j.message.charAt(0).toUpperCase() + j.message.slice(1) : "Restored"; });
+    };
+    inp.click();
+  });
+
+
+
+  /* ================= measure ================= */
+  var M = { runs: [], sel: [], cache: {}, metric: "game", align: "launch", live: null, names: {} };
+  var COLORS = ["#338ced", "#e76624"];   /* categorical slots 1-2, dark steps; validated on #121722 */
+  var METRICS = {
+    game:  { label: "Game CPU", unit: "% of a core", col: 2 },
+    sys:   { label: "Console load", unit: "% of all CPU threads", col: 1 },
+    others:{ label: "Other processes", unit: "% of a core", col: 12 },
+    reads: { label: "Reads", unit: "ops/s", col: 6, rate: true },
+    rss:   { label: "Memory", unit: "MB", col: 8 }
+  };
+  var ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+  var ICON_DL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
+
+  function secs(ms) {
+    var s = ms / 1000;
+    if (s < 60) return s.toFixed(1) + " s";
+    return Math.floor(s / 60) + " min " + Math.round(s % 60) + " s";
+  }
+  function pct(a, b) {
+    if (a == null || b == null || !isFinite(a) || !isFinite(b) || a === 0) return "";
+    var d = (b - a) / a * 100;
+    return (d > 0 ? "+" : "") + d.toFixed(1) + "%";
+  }
+  /* "Kit", or "Kit: 1 of 5 files" when files were left out (kit_files lists the files mounted) */
+  function kitLabel(r) {
+    if (r.mode !== "kit") return "Native";
+    var off = r.files_off ? r.files_off.split(",").length : 0;
+    var on = r.kit_files ? r.kit_files.split(",").length : 0;
+    return off ? "Kit: " + on + " of " + (on + off) + " file" + (on + off === 1 ? "" : "s") : "Kit";
+  }
+  function modeBadge(r) {
+    var off = r.files_off || "";
+    return '<span class="badge ' + (r.mode === "kit" ? "kit" : "native") + '" title="' +
+      esc(r.mode === "kit" ? (r.kit_files ? "Mounted: " + r.kit_files.replace(/=[0-9a-f]+/g, "").replace(/,/g, ", ") : "") +
+        (off ? "\nLeft out: " + off.replace(/,/g, ", ") : "") : "No kit mounted") + '">' + esc(kitLabel(r)) + '</span>';
+  }
+
+  function renderMeasure(d) {
+    var sw = $("mswitch");
+    sw.disabled = false;
+    sw.setAttribute("aria-checked", String(d.on));
+    $("measured").textContent = d.on ? "On: the next game you launch is recorded until it closes. Launch, on screen and save loads are marked automatically"
+                                     : "Off. Turn on, then launch a game to record it";
+    M.live = d.live;
+    var lv = $("live");
+    if (d.live) {
+      lv.className = "live show";
+      $("lvmode").outerHTML = '<span class="badge ' + (d.live.mode === "kit" ? "kit" : "native") + '" id="lvmode">' + (d.live.mode === "kit" ? "Kit mounted" : "Native, no kit") + '</span>';
+      $("lvname").textContent = M.names[d.live.tid] || d.live.tid;
+      $("lvtime").textContent = "recording " + secs(d.live.t_ms);
+      $("lvgame").innerHTML = d.live.game_cpu_pct.toFixed(0) + '<small> %</small>';
+      $("lvsys").innerHTML = d.live.sys_busy_pct < 0 ? "n/a" : d.live.sys_busy_pct.toFixed(0) + '<small> %</small>';
+      $("lvcpu").innerHTML = d.live.cpu_s.toFixed(1) + '<small> s</small>';
+      $("lvreads").textContent = d.live.read_ops.toLocaleString();
+      $("lvrss").innerHTML = d.live.rss_mb.toFixed(0) + '<small> MB</small>';
+    } else {
+      lv.className = "live";
+    }
+    d.runs.forEach(function (r) { if (r.name) M.names[r.tid] = r.name; });
+    var rj = JSON.stringify(d.runs);
+    if (rj === M.lastRuns) return;
+    M.lastRuns = rj;
+    M.runs = d.runs;
+    M.sel = M.sel.filter(function (id) { return d.runs.some(function (r) { return r.id === id; }); });
+    $("runcount").textContent = d.runs.length ? d.runs.length + " run" + (d.runs.length === 1 ? "" : "s") : "";
+    drawRuns();
+  }
+
+  function drawRuns() {
+    var box = $("runs");
+    if (!M.runs.length) {
+      box.innerHTML = '<div class="empty" style="border-top:1px solid var(--line)">No runs yet. For an A/B test: record the game once with its switch off (native) and once on (kit), doing the same things both times, then tick both runs here. Launch, the first picture on screen and save loads are marked automatically; press Mark for anything else.</div>';
+      $("compare").className = "compare";
+      return;
+    }
+    box.innerHTML = '<div style="border-top:1px solid var(--line)"></div>' + M.runs.map(function (r) {
+      var i = M.sel.indexOf(r.id);
+      var when = r.started ? new Date(r.started).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+      return '<div class="run" data-id="' + esc(r.id) + '">' +
+        '<input type="checkbox" data-act="pick" aria-label="Compare this run"' + (i >= 0 ? " checked" : "") + '>' +
+        '<span class="slot">' + (i === 0 ? "A" : i === 1 ? "B" : "") + '</span>' +
+        '<div class="info"><div class="name">' + esc(r.name || r.tid) + '</div>' +
+        '<div class="meta">' + modeBadge(r) + '<span class="tid">' + esc(r.tid) + '</span><span>' + esc(when) + '</span>' +
+        '<span>' + r.marks + ' mark' + (r.marks === 1 ? "" : "s") + '</span>' +
+        '<span>' + secs(r.duration_s * 1000) + ' · CPU ' + r.cpu_s.toFixed(1) + ' s</span></div></div>' +
+        '<a class="iconbtn" href="/api/run?id=' + encodeURIComponent(r.id) + '&part=csv" download="' + esc(r.id) + '.csv" aria-label="Download samples">' + ICON_DL + '</a>' +
+        '<button class="iconbtn" data-act="del" aria-label="Delete run">' + ICON_TRASH + '</button>' +
+      '</div>';
+    }).join("");
+    drawCompare();
+  }
+
+  function parseCsv(t) {
+    return t.trim().split("\n").slice(1).map(function (l) { return l.split(",").map(Number); });
+  }
+  function parseMarks(t) {
+    return t.trim() ? t.trim().split("\n").map(function (l) {
+      var p = l.split("\t");
+      return { t: +p[0], cpu: +p[1], label: p.slice(2).join("\t") };
+    }) : [];
+  }
+  function parseThreads(t) {
+    var by = {};
+    t.trim().split("\n").forEach(function (l) {
+      var p = l.split("\t");
+      if (p[0] !== "end" || p.length < 4) return;
+      by[p[1]] = (by[p[1]] || 0) + (+p[3]) / 1e6;
+    });
+    return by;
+  }
+  function load(id) {
+    if (M.cache[id]) return Promise.resolve(M.cache[id]);
+    function get(part) {
+      return fetch("/api/run?id=" + encodeURIComponent(id) + "&part=" + part, { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.text() : ""; });
+    }
+    return Promise.all([get("csv"), get("marks"), get("threads")]).then(function (p) {
+      var d = { rows: parseCsv(p[0]), marks: parseMarks(p[1]), threads: parseThreads(p[2]) };
+      M.cache[id] = d;
+      return d;
+    });
+  }
+
+  /* value of cumulative column c at time t (nearest earlier sample) */
+  function at(rows, t, c) {
+    var v = 0;
+    for (var i = 0; i < rows.length && rows[i][0] <= t; i++) v = rows[i][c];
+    return v;
+  }
+  function avgBetween(rows, t0, t1, c) {
+    var s = 0, n = 0;
+    rows.forEach(function (r) { if (r[0] > t0 && r[0] <= t1 && r[c] >= 0) { s += r[c]; n++; } });
+    return n ? s / n : null;
+  }
+
+  function drawCompare() {
+    var box = $("compare");
+    if (M.sel.length !== 2) {
+      box.className = "compare" + (M.sel.length ? " show" : "");
+      box.innerHTML = M.sel.length ? '<div class="hint">Tick one more run to compare. Run A is the baseline.</div>' : "";
+      return;
+    }
+    var runs = M.sel.map(function (id) { return M.runs.filter(function (r) { return r.id === id; })[0]; });
+    box.className = "compare show";
+    box.innerHTML = '<div class="hint">Loading runs…</div>';
+    Promise.all(M.sel.map(load)).then(function (data) {
+      var A = runs[0], B = runs[1];
+      function key(i) { return '<span class="key" style="background:' + COLORS[i] + '"></span>'; }
+      function name(i) {
+        return (i ? "B" : "A") + " · " + kitLabel(runs[i]);
+      }
+      var head = '<tr><th></th><th>' + key(0) + name(0) + '</th><th>' + key(1) + name(1) + '</th><th>B vs A</th></tr>';
+
+      /* segments between marks, paired by name (the 2nd "Mark" pairs with the 2nd "Mark") */
+      function keyed(marks) {
+        var seen = {};
+        return marks.map(function (m) {
+          seen[m.label] = (seen[m.label] || 0) + 1;
+          return { key: m.label + "#" + seen[m.label], m: m };
+        });
+      }
+      var ka = keyed(data[0].marks), kb = keyed(data[1].marks);
+      var inB = {};
+      kb.forEach(function (x) { inB[x.key] = x.m; });
+      var pairs = ka.filter(function (x) { return inB[x.key]; }).map(function (x) { return [x.m, inB[x.key]]; });
+      var onlyA = ka.filter(function (x) { return !inB[x.key]; }).map(function (x) { return x.m.label; });
+      var inA = {};
+      ka.forEach(function (x) { inA[x.key] = 1; });
+      var onlyB = kb.filter(function (x) { return !inA[x.key]; }).map(function (x) { return x.m.label; });
+      var n = pairs.length;
+      var seg = "";
+      var prev = [{ t: 0, cpu: 0 }, { t: 0, cpu: 0 }], prevLabel = "Launch";
+      pairs.forEach(function (pr) {
+        var cells = [0, 1].map(function (k) {
+          var m = pr[k], p = prev[k];
+          return { dur: (m.t - p.t) / 1000, cpu: m.cpu - p.cpu,
+                   oth: avgBetween(data[k].rows, p.t, m.t, 12), sys: avgBetween(data[k].rows, p.t, m.t, 1) };
+        });
+        seg += '<tr><td><b>' + esc(prevLabel) + ' → ' + esc(pr[0].label) + '</b></td><td></td><td></td><td></td></tr>';
+        [["Time", "dur", " s", 1], ["Game CPU time", "cpu", " s", 2], ["Other processes, average", "oth", " % of a core", 0], ["Console load, average", "sys", " %", 0]].forEach(function (f) {
+          var a = cells[0][f[1]], b = cells[1][f[1]];
+          function v(x) { return x == null ? "–" : (f[3] ? x.toFixed(f[3]) : Math.round(x).toLocaleString()) + f[2]; }
+          seg += '<tr><td style="padding-left:14px;color:var(--muted)">' + f[0] + '</td><td>' + v(a) + '</td><td>' + v(b) + '</td><td class="diff">' + pct(a, b) + '</td></tr>';
+        });
+        prev = [pr[0], pr[1]];
+        prevLabel = pr[0].label;
+      });
+      var unmatched = (onlyA.length ? "Only in A: " + onlyA.map(esc).join(", ") + ". " : "") +
+                      (onlyB.length ? "Only in B: " + onlyB.map(esc).join(", ") + "." : "");
+
+      var tot = [["Whole run", "duration_s", " s", 1], ["Game CPU time", "cpu_s", " s", 2], ["  of which user", "user_s", " s", 2],
+                 ["  of which system (kernel)", "sys_s", " s", 2], ["Other processes' CPU time", "others_cpu_s", " s", 2],
+                 ["Console load, average", "avg_sys_busy_pct", " %", 0],
+                 ["Peak game CPU", "peak_game_cpu_pct", " %", 0], ["Read ops", "read_ops", "", 0],
+                 ["Page faults, minor", "minor_faults", "", 0], ["Page faults, major", "major_faults", "", 0],
+                 ["Context switches, voluntary", "vol_cs", "", 0], ["Context switches, involuntary", "invol_cs", "", 0],
+                 ["Peak memory", "peak_rss_mb", " MB", 0]]
+        .map(function (f) {
+          var a = A[f[1]], b = B[f[1]];
+          function v(x) { return x == null || x < 0 ? "n/a" : (f[3] ? x.toFixed(f[3]) : Math.round(x).toLocaleString()) + f[2]; }
+          if (a == null && b == null) return "";   /* older runs lack the newer fields */
+          return '<tr><td>' + f[0].replace(/^  /, "&nbsp;&nbsp;&nbsp;") + '</td><td>' + v(a) + '</td><td>' + v(b) + '</td><td class="diff">' + (a >= 0 && b >= 0 ? pct(a, b) : "") + '</td></tr>';
+        }).join("");
+
+      /* threads: union of each run's top 8 by CPU */
+      var names = {};
+      [0, 1].forEach(function (k) {
+        Object.keys(data[k].threads).sort(function (x, y) { return data[k].threads[y] - data[k].threads[x]; })
+          .slice(0, 8).forEach(function (t) { names[t] = 1; });
+      });
+      var thr = Object.keys(names).sort(function (x, y) {
+        return Math.max(data[0].threads[y] || 0, data[1].threads[y] || 0) - Math.max(data[0].threads[x] || 0, data[1].threads[x] || 0);
+      }).map(function (t) {
+        var a = data[0].threads[t], b = data[1].threads[t];
+        return '<tr><td style="font-family:var(--mono);font-size:12px">' + esc(t) + '</td><td>' + (a == null ? "–" : a.toFixed(2) + " s") +
+          '</td><td>' + (b == null ? "–" : b.toFixed(2) + " s") + '</td><td class="diff">' + (a == null || b == null ? (a == null ? "only in B" : "only in A") : pct(a, b)) + '</td></tr>';
+      }).join("");
+
+      var seg_btns = Object.keys(METRICS).map(function (k) {
+        return '<button data-metric="' + k + '" aria-pressed="' + (M.metric === k) + '">' + METRICS[k].label + '</button>';
+      }).join("");
+      box.innerHTML =
+        '<h3>Over time</h3>' +
+        '<div class="chartbar"><span class="seg" id="metricseg">' + seg_btns + '</span>' +
+        '<span class="seg" id="alignseg"><button data-align="launch" aria-pressed="' + (M.align === "launch") + '">From launch</button>' +
+        '<button data-align="mark1" aria-pressed="' + (M.align === "mark1") + '">From first mark</button></span>' +
+        '<span class="legend"><span><i style="background:' + COLORS[0] + '"></i>' + name(0) + '</span><span><i style="background:' + COLORS[1] + '"></i>' + name(1) + '</span></span></div>' +
+        '<div class="chartwrap" id="chartwrap"><svg id="chart"></svg><div class="tip" id="tip"></div></div>' +
+        (n ? '<h3>Between marks</h3><table class="cmp">' + head + seg + '</table>' : '<div class="hint">These runs share no marks, so there are no segments to compare.</div>') +
+        (unmatched ? '<div class="hint">Marks without a partner (left out of the segments): ' + unmatched + '</div>' : '') +
+        '<h3>Totals</h3><table class="cmp">' + head + tot + '</table>' +
+        (thr ? '<h3>Busiest threads (CPU time at the last snapshot)</h3><table class="cmp">' + head + thr + '</table>' : '') +
+
+        ([0, 1].filter(function (i) { return runs[i].files_off; }).map(function (i) {
+          return '<div class="hint">' + (i ? "B" : "A") + ' left out: ' + esc(runs[i].files_off.replace(/,/g, ", ")) + '</div>';
+        }).join("")) +
+        ([0, 1].filter(function (i) { return runs[i].kit_files; }).map(function (i) {
+          return '<div class="hint" style="font-family:var(--mono);font-size:11.5px">' + (i ? "B" : "A") + ' kit files: ' + esc(runs[i].kit_files.replace(/,/g, "  ")) + '</div>';
+        }).join("")) +
+        '<div class="hint">Lower is better for time and CPU. Differences of a few percent are within run-to-run noise; alternate A and B runs and compare several.</div>';
+      M.data = data;
+      M.runsSel = runs;
+      drawChart();
+    });
+  }
+
+  function drawChart() {
+    var svg = $("chart");
+    if (!svg || !M.data) return;
+    var W = svg.clientWidth || 800, H = 240, L = 44, R = 14, T = 14, Bm = 26;
+    var met = METRICS[M.metric];
+    var series = M.data.map(function (d) {
+      var off = M.align === "mark1" && d.marks.length ? d.marks[0].t : 0;
+      var pts = [];
+      d.rows.forEach(function (r, i) {
+        var v = r[met.col];
+        if (met.rate) {
+          if (!i) return;
+          var dt = (r[0] - d.rows[i - 1][0]) / 1000;
+          v = dt > 0 ? (r[met.col] - d.rows[i - 1][met.col]) / dt : 0;
+        }
+        if (!(v >= 0)) return;   /* -1 or missing column */
+        pts.push([(r[0] - off) / 1000, v]);
+      });
+      return { pts: pts, marks: d.marks.map(function (m) { return { x: (m.t - off) / 1000, label: m.label }; }) };
+    });
+    var all = series[0].pts.concat(series[1].pts);
+    if (!all.length) { svg.innerHTML = ""; return; }
+    var x0 = Math.min(0, Math.min.apply(null, all.map(function (p) { return p[0]; })));
+    var x1 = Math.max.apply(null, all.map(function (p) { return p[0]; }));
+    var y1 = Math.max.apply(null, all.map(function (p) { return p[1]; }));
+    var step = Math.pow(10, Math.floor(Math.log10(y1 || 1)));
+    [1, 2, 2.5, 5, 10].some(function (m) { if (y1 / (step * m) <= 5) { step *= m; return true; } });
+    y1 = Math.ceil((y1 || 1) / step) * step;
+    function X(v) { return L + (v - x0) / ((x1 - x0) || 1) * (W - L - R); }
+    function Y(v) { return T + (1 - v / y1) * (H - T - Bm); }
+    var g = "";
+    for (var v = 0; v <= y1 + 1e-9; v += step) {
+      g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" stroke="#232b3b" stroke-width="1"/>' +
+           '<text x="' + (L - 8) + '" y="' + (Y(v) + 4) + '" text-anchor="end" fill="#8a94a8" font-size="11">' + (+v.toFixed(2)) + '</text>';
+    }
+    var xs = Math.pow(10, Math.floor(Math.log10((x1 - x0) || 1)));
+    [1, 2, 5, 10].some(function (m) { if ((x1 - x0) / (xs * m) <= 8) { xs *= m; return true; } });
+    for (var t = Math.ceil(x0 / xs) * xs; t <= x1; t += xs) {
+      g += '<text x="' + X(t) + '" y="' + (H - 6) + '" text-anchor="middle" fill="#8a94a8" font-size="11">' + (+t.toFixed(1)) + ' s</text>';
+    }
+    g += '<text x="' + L + '" y="' + 10 + '" fill="#8a94a8" font-size="11">' + met.unit + '</text>';
+    series.forEach(function (s, k) {
+      s.marks.forEach(function (m, i) {
+        g += '<line x1="' + X(m.x) + '" x2="' + X(m.x) + '" y1="' + T + '" y2="' + (H - Bm) + '" stroke="' + COLORS[k] + '" stroke-opacity=".45" stroke-dasharray="3 3"/>' +
+             '<text x="' + (X(m.x) + 3) + '" y="' + (T + 10 + k * 12) + '" fill="#e8ecf3" font-size="10.5">' + (k ? "B" : "A") + (i + 1) + '<title>' + esc(m.label) + '</title></text>';
+      });
+      var d = s.pts.map(function (p, i) { return (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1); }).join("");
+      g += '<path d="' + d + '" fill="none" stroke="' + COLORS[k] + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+    });
+    g += '<line id="xh" x1="0" x2="0" y1="' + T + '" y2="' + (H - Bm) + '" stroke="#5d6679" stroke-width="1" visibility="hidden"/>';
+    g += '<circle id="d0" r="4.5" fill="' + COLORS[0] + '" stroke="#121722" stroke-width="2" visibility="hidden"/><circle id="d1" r="4.5" fill="' + COLORS[1] + '" stroke="#121722" stroke-width="2" visibility="hidden"/>';
+    g += '<rect id="hit" x="' + L + '" y="0" width="' + (W - L - R) + '" height="' + H + '" fill="transparent"/>';
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.innerHTML = g;
+    var tip = $("tip");
+    function nearest(pts, t) {
+      var best = null;
+      pts.forEach(function (p) { if (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p; });
+      return best && Math.abs(best[0] - t) <= 1 ? best : null;
+    }
+    $("hit").addEventListener("mousemove", function (ev) {
+      var r = svg.getBoundingClientRect();
+      var px = (ev.clientX - r.left) * W / r.width;
+      var t = x0 + (px - L) / (W - L - R) * (x1 - x0);
+      var xh = $("xh");
+      xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.setAttribute("visibility", "visible");
+      var rowsHtml = '<div style="color:var(--muted);margin-bottom:3px">' + t.toFixed(1) + ' s</div>';
+      series.forEach(function (s, k) {
+        var p = nearest(s.pts, t), dot = $("d" + k);
+        if (p) { dot.setAttribute("cx", X(p[0])); dot.setAttribute("cy", Y(p[1])); dot.setAttribute("visibility", "visible"); }
+        else dot.setAttribute("visibility", "hidden");
+        rowsHtml += '<div class="r"><i style="background:' + COLORS[k] + '"></i>' + (k ? "B" : "A") + ' <b>' + (p ? (+p[1].toFixed(1)).toLocaleString() : "–") + '</b> ' + met.unit + '</div>';
+      });
+      tip.innerHTML = rowsHtml;
+      tip.style.display = "block";
+      var left = (ev.clientX - r.left) + 14;
+      if (left + tip.offsetWidth > r.width) left = (ev.clientX - r.left) - tip.offsetWidth - 14;
+      tip.style.left = left + "px";
+      tip.style.top = "8px";
+    });
+    $("hit").addEventListener("mouseleave", function () {
+      tip.style.display = "none";
+      ["xh", "d0", "d1"].forEach(function (id) { $(id).setAttribute("visibility", "hidden"); });
+    });
+  }
+
+  $("compare").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.metric) { M.metric = b.dataset.metric; }
+    else if (b.dataset.align) { M.align = b.dataset.align; }
+    else return;
+    b.parentNode.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+    drawChart();
+  });
+  window.addEventListener("resize", function () { clearTimeout(M.rz); M.rz = setTimeout(drawChart, 150); });
+
+  $("runs").addEventListener("click", function (ev) {
+    var el = ev.target.closest("[data-act]");
+    if (!el) return;
+    var id = el.closest(".run").getAttribute("data-id");
+    if (el.getAttribute("data-act") === "pick") {
+      var i = M.sel.indexOf(id);
+      if (i >= 0) M.sel.splice(i, 1);
+      else { M.sel.push(id); if (M.sel.length > 2) M.sel.shift(); }
+      drawRuns();
+    } else if (el.getAttribute("data-act") === "del") {
+      if (!confirm("Delete this run? Its samples and marks are removed from the console.")) return;
+      delete M.cache[id];
+      act(post("/api/run_delete?id=" + encodeURIComponent(id)), "Run deleted").then(refreshMeasure);
+    }
+  });
+
+  $("mswitch").addEventListener("click", function () {
+    var sw = $("mswitch");
+    var on = sw.getAttribute("aria-checked") !== "true";
+    sw.setAttribute("aria-checked", String(on));
+    sw.disabled = true;
+    act(post("/api/measure?on=" + (on ? 1 : 0)), on ? "Recording on. Launch the game." : "Recording off").then(refreshMeasure);
+  });
+
+  function sendMark() {
+    var label = $("marklabel").value.trim();
+    var n = $("marklist").childElementCount;
+    post("/api/mark?label=" + encodeURIComponent(label || "Mark " + (n + 1))).then(function () {
+      var el = document.createElement("div");
+      el.textContent = "Mark " + (n + 1) + (label ? ": " + label : "") + " at " + secs(M.live ? M.live.t_ms : 0);
+      $("marklist").appendChild(el);
+      $("marklabel").value = "";
+      toast("Marked");
+    }).catch(function (e) { toast("Failed: " + e.message, true); });
+  }
+  $("markbtn").addEventListener("click", sendMark);
+  $("marklabel").addEventListener("keydown", function (ev) { if (ev.key === "Enter") sendMark(); });
+
+  $("library").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-act]");
+    if (!b) return;
+    var file = b.closest("[data-file]").getAttribute("data-file");
+    var a = b.getAttribute("data-act");
+    if (a === "libupload") {
+      pickFile(function (f) {
+        var label = "";
+        if (!/^libsceampr\.sprx$/i.test(file)) {
+          label = prompt("A name for this build of " + file + " (optional), e.g. PlayGo stub 0.7:", "") || "";
+        }
+        toast("Uploading " + f.name + "…");
+        act(fetch("/api/part_upload?file=" + encodeURIComponent(file) + "&label=" + encodeURIComponent(label), {
+          method: "POST", headers: { "X-KInj": "1", "Content-Type": "application/octet-stream" }, body: f
+        }).then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (j) {
+            if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status));
+            return j;
+          });
+        }), function (j) { return "Library " + file + " is now " + (j.label || "your build") + ". Kits with an older library build can be updated."; });
+      });
+    } else if (a === "libreset") {
+      if (!confirm("Put the bundled build of " + file + " back in the library? Kits are not changed.")) return;
+      act(post("/api/part_reset?file=" + encodeURIComponent(file)), "Library " + file + " reset to the bundled build");
+    } else if (a === "applyall") {
+      if (!confirm("Put the library's build of " + file + " into every unlocked kit that holds another library build of it? Each kit keeps its original, and locked kits are skipped.")) return;
+      act(post("/api/part_apply_all?file=" + encodeURIComponent(file)), function (j) {
+        return j.updated + " kit(s) updated" + (j.skipped ? "; " + j.skipped + " skipped (locked or in use: " + j.skipped_list + ")" : "") + ". Applies from the next launch.";
+      });
+    }
+  });
+
+  function buildBtn(o) {
+    var b = o.build || {};
+    if (b.queued) return '<span class="tag warn" title="Built when the game starts next">Build queued</span><button class="linkbtn" data-act="buildcancel" data-tid="' + esc(o.tid) + '">Cancel</button>';
+    var t = { backport: "From the backport folder ", package: "From the installed game's own fakelib ", game: "No fakelib shipped; emulators by need. Game files: " }[b.from];
+    return '<button class="btn" data-act="build" data-tid="' + esc(o.tid) + '" title="' + esc(t ? t + b.path : "The game's files are readable only while it starts: the kit is built at the next launch") + '">' +
+      (b.from ? "Build kit" : "Build at next launch") + '</button>';
+  }
+  function buildKit(ev) {
+    var b = ev.target.closest('[data-act="build"], [data-act="buildcancel"]');
+    if (!b) return false;
+    var row = b.closest(".mini, .main");
+    var tid = b.getAttribute("data-tid") || row.getAttribute("data-tid");
+    var nm = (row.querySelector(".name") || row.children[1]).textContent;
+    if (b.getAttribute("data-act") === "buildcancel") { act(post("/api/build_cancel?tid=" + encodeURIComponent(tid)), "Queued build cancelled"); return true; }
+    if (!confirm("Build a kit for " + nm + " from the game itself?\n\n" + (b.title || "") + "\n\nThe libraries of its fakelib folder are copied as shipped; the PlayGo stub and the DLC emulator are added when the game needs them. The kit is locked and off until you switch it on.")) return true;
+    act(post("/api/build?tid=" + encodeURIComponent(tid)), function (j) { return j.message || "Kit built"; });
+    return true;
+  }
+
+  function testKit(ev) {
+    if (buildKit(ev)) return;
+    var b = ev.target.closest('[data-act="testkit"]');
+    if (!b) return;
+    var row = b.closest(".mini, .main");
+    var tid = row.getAttribute("data-tid") || b.getAttribute("data-tid");
+    var nm = (row.querySelector(".name") || row.children[1]).textContent;
+    if (!confirm("Make a test kit for " + nm + "?\n\nA new, unlocked kit with k-inj's bundled ampr-emu-ng. Open it to add more libraries (Add a file, Add from k-inj) or swap them (Replace). It is off until you switch the game on.")) return;
+    act(post("/api/testkit?tid=" + encodeURIComponent(tid)), "Test kit made. It is off until you switch it on.");
+  }
+  $("others").addEventListener("click", testKit);
+
+  var lastLiveId = null;
+  function refreshMeasure() {
+    return fetch("/api/measure", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+      var id = d.live ? d.live.id : null;
+      if (id !== lastLiveId) { $("marklist").innerHTML = ""; lastLiveId = id; }
+      renderMeasure(d);
+    }).catch(function () {});
+  }
+
+  /* log */
+  function loadLog() {
+    return fetch("/api/log?bytes=49152", { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t) {
+      var p = $("log");
+      var atBottom = p.scrollHeight - p.scrollTop - p.clientHeight < 40;
+      if (p.textContent !== t) {
+        p.textContent = t || "(empty)";
+        if ($("logfollow").checked || atBottom) p.scrollTop = p.scrollHeight;
+      }
+    }).catch(function () {});
+  }
+  $("logfold").addEventListener("toggle", function () { if (this.open) loadLog(); });
+
+  /* storage */
+  var lastStore = "";
+  function loadStorage() {
+    return fetch("/api/storage", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+      var j = JSON.stringify(d);
+      if (j === lastStore) return;
+      lastStore = j;
+      var total = d.log + d.runs_bytes + d.kits + d.prev + d.library + d.other;
+      $("storecount").textContent = size(total);
+      function row(name, bytes, meta, button) {
+        return '<div class="main"><div class="info"><div class="name">' + esc(name) + '</div>' +
+          '<div class="meta"><span>' + size(bytes) + '</span>' + (meta ? '<span>' + meta + '</span>' : '') + '</div></div>' +
+          (button ? '<div class="actions" style="margin:0">' + button + '</div>' : '') + '</div>';
+      }
+      $("storage").innerHTML = [
+        row("Log", d.log, "at most " + Math.round(d.log_max / 1048576) + " MB: k-inj.log and its older copy",
+            '<button class="btn danger" data-act="logclear">Clear log</button>'),
+        row("Measure runs", d.runs_bytes, d.runs + " run" + (d.runs === 1 ? "" : "s") + ", kept under " + Math.round(d.runs_max / 1048576) + " MB" +
+            " (oldest deleted first); a run stops recording after " + d.run_hours + " hours",
+            d.runs ? '<button class="btn danger" data-act="runsdel">Delete all runs</button>' : ''),
+        row("Kits", d.kits, ""),
+        row("Previous kits", d.prev, "the <code>.prev</code> copy kept when a kit is rebuilt, restored or replaced"),
+        row("Library", d.library, "bundled builds and your uploads"),
+        row("Other", d.other, "saved imports, the console's library lists, switches and queued builds")
+      ].join('<div style="border-top:1px solid var(--line)"></div>');
+    }).catch(function () {});
+  }
+  $("storefold").addEventListener("toggle", function () { if (this.open) loadStorage(); });
+  $("storage").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-act]");
+    if (!b) return;
+    var a = b.getAttribute("data-act");
+    if (a === "logclear") {
+      if (!confirm("Clear the log?\n\nk-inj.log and its older copy are emptied. If you need the log for a report, copy it from the Log section first.")) return;
+      act(post("/api/log_clear"), "Log cleared").then(function () { lastStore = ""; loadStorage(); if ($("logfold").open) loadLog(); });
+    } else if (a === "runsdel") {
+      if (!confirm("Delete all Measure runs?\n\nTheir samples and marks are removed from the console. A run being recorded right now is kept.")) return;
+      M.cache = {};
+      act(post("/api/runs_delete_all"), function (j) { return j.deleted + " run" + (j.deleted === 1 ? "" : "s") + " deleted"; })
+        .then(function () { lastStore = ""; loadStorage(); refreshMeasure(); });
+    }
+  });
+  $("logrefresh").addEventListener("click", loadLog);
+
+  refresh().then(refreshMeasure).then(loadStorage);
+  setInterval(function () {
+    if (document.hidden) return;
+    refresh();
+    refreshMeasure();
+    if ($("logfold").open && $("logfollow").checked) loadLog();
+    if ($("storefold").open) loadStorage();
+  }, 3000);
+  setInterval(function () { if (!document.hidden && M.live) refreshMeasure(); }, 1000);   /* livelier while recording */
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
+})();
+</script>
+</body>
+</html>

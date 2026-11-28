@@ -1,0 +1,31 @@
+# Build output (release binaries go on the GitHub release, not in the repo)
+*.o
+*.d
+*.a
+*.so
+*.out
+*.exe
+*.elf
+build/
+out/
+
+# Host test builds
+test/host/kinj-host
+test/host/kinj-asan
+test/host/kinj-tsan
+__pycache__/
+*.pyc
+
+# Temporary files
+*.log
+*.tmp
+*.part
+*.bak
+*.swp
+*~
+
+# OS and editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,47 @@
+k-inj
+Copyright (C) 2026 mcboing
+Licensed under the GNU General Public License, version 3 or later (see LICENSE).
+
+k-inj derives from the following projects. Their licenses require this notice.
+
+- Kraken Mount, by quer3q (GPL-3.0-or-later)
+  Launch watcher design, mount options, timings, cleanup and adoption rules
+  (src/launch.rs, DESIGN.md "Launch" and "Installed games"), and the rules for
+  what goes into a kit built from a game (where the fakelib is looked for, and
+  when the PlayGo stub and the DLC emulator are added).
+
+- ShadowMountPlus, by drakmor (GPL-3.0)
+  Original source of the sandbox fakelib overlay and game lifecycle logic that
+  Kraken Mount ports (sm_fakelib.c, sm_game_lifecycle.c).
+
+- BackPork, by BestPig (GPL-3.0)
+  C skeleton: SceSysCore kqueue watch, sandbox lookup, process lookup by
+  kinfo_proc, console notification request.
+
+- ps5-payload-sdk, by John Törnblom / ps5-payload-dev (GPL-3.0-or-later)
+  Toolchain, C runtime and libc used to build the payload.
+
+Bundled binaries
+----------------
+k-inj embeds these released binaries unmodified (vendor/<name>, checked
+against vendor/<name>/SHA256SUMS) and writes them to /data/k-inj/parts/ for
+use in kits. Each is free software; its Corresponding Source is at the
+address given.
+
+- ampr-emu-ng v0.5.1, by quer3q (a fork of ampr_emu by drakmor):
+  libSceAmpr.sprx. GPL-3.0-or-later.
+  Source: https://github.com/quer3q/ampr-emu-ng
+
+- pgo_stub 0.6, by drakmor (based on shadPS4's PlayGo code):
+  libScePlayGo.sprx. GPL-3.0.
+  Source: https://github.com/drakmor/pgo_stub/tree/0.6
+
+- dlc_emu 0.3, by drakmor: libSceAppContent.sprx, libSceNpEntitlementAccess.sprx,
+  libSceGameUpdate.sprx. GPL-3.0.
+  Source: https://github.com/drakmor/dlc_emu/tree/0.3
+
+The same binaries are bundled by Kraken Mount (GPL-3.0-or-later), whose
+THIRD_PARTY_NOTICES lists the same sources.
+
+k-inj ships no backport libraries (libSceAgc, libScePsml and the like); those
+come from each game's own package.
