@@ -23,7 +23,7 @@
 #define KL_NAME        "k-inj"
 #define KL_PROC_NAME   "k-inj.elf"
 #ifndef KL_VERSION
-#define KL_VERSION     "1.0.0-alpha"
+#define KL_VERSION     "1.0.1-alpha"
 #endif
 
 /* Everything k-inj owns lives under ROOT. Overridable for the host test build. */
@@ -125,7 +125,8 @@ pid_t kl_find_pid(const char *tdname, pid_t not_this);
 typedef bool (*kl_proc_match)(pid_t pid, const char *tdname, char *why, size_t len);
 pid_t kl_find_pid_matching(kl_proc_match f, pid_t not_this, char *why, size_t len);
 bool  kl_title_of(pid_t pid, char tid[TID_LEN + 1]);
-pid_t kl_find_title_pid(const char *tid);
+#define KL_PID_UNKNOWN (-2)   /* the process list couldn't be read: not the same as "not running" */
+pid_t kl_find_title_pid(const char *tid);   /* > 0 found, -1 not running, KL_PID_UNKNOWN */
 bool  kl_alive(pid_t pid);
 bool  kl_find_lib(const char *sandbox, char *out, size_t len);
 int   kl_resolve_sandbox(const char *tid, char *out, size_t len);
@@ -161,6 +162,7 @@ int  kl_sha256_file(const char *path, char hex[65]);
 /* ---- kits.c, for backup.c ---- */
 void kl_kits_lock(void);
 void kl_kits_unlock(void);
+void kl_kits_reading(bool on);   /* the lock holder only reads kits from here on (true), or now changes them (false) */
 void kl_kit_apply_modes(const char *tid);
 bool kl_kit_in_use(const char *tid);
 
@@ -257,7 +259,7 @@ uint64_t kl_loaded_poll(uint64_t now);                 /* ms until the next chec
 int  kl_kit_build(const char *tid, bool explicit_run, char *msg, size_t len);  /* 0 built, 1 queued, -1 */
 int  kl_kit_delete(const char *tid, char *msg, size_t len);    /* 0 deleted, -1 refused (msg) */
 int  kl_kit_missing(const char *tid, char *out, size_t len);   /* kit.json files not in the kit */
-bool kl_kit_commit_staged(void);         /* swap in builds staged while the game ran; true: one still waits */
+int  kl_kit_commit_staged(void);         /* swap in builds staged while the game ran: 0 none left, 1 one waits for its game to close, 2 kits busy (try again soon) */
 bool kl_kit_staged(const char *tid);
 int  kl_kit_cancel_build(const char *tid);  /* bit 1 queued flag removed, bit 2 staged kit removed */
 
@@ -289,3 +291,5 @@ void kl_web_start(void);                /* control page thread on KL_WEB_PORT */
 /* ---- watcher.c ---- */
 int  kl_watch(void);                    /* never returns unless kqueue fails */
 int  kl_active_sessions(void);
+bool kl_mounts_freeze(int ms);          /* stopping: no new mounts; waits at most ms for one under way */
+bool kl_stopping(void);

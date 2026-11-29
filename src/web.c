@@ -1673,6 +1673,7 @@ static void handle(int fd, const char *peer) {
         } else if (!strcmp(path, "/api/status")) {
             buf_t b = {0};
             kl_kits_lock();      /* never a half-swapped kit mid-build (the answer is sent after) */
+            kl_kits_reading(true);   /* a game launching meanwhile doesn't wait for the page */
             status_json(&b);
             kl_kits_unlock();
             if (b.oom) {
@@ -1697,6 +1698,7 @@ static void handle(int fd, const char *peer) {
                 respond_error(fd, 400, "need tid=<TITLE ID>");
             } else {
                 kl_kits_lock();
+                kl_kits_reading(true);
                 char *js = kl_needs_json(tid);
                 kl_kits_unlock();
                 if (js) {

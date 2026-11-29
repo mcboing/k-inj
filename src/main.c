@@ -14,23 +14,38 @@
 
 /* The Payload Manager stops a payload with SIGTERM, then SIGKILL 1.5 s later. A running game is
  * left alone: its kit stays mounted until the next k-inj adopts and tidies it, or until reboot.
- * Closing the game instead would cost unsaved progress, and leftover mounts don't crash anything. */
-static void *stop_thread(void *arg) {
-    sigset_t *set = arg;
-    int sig = 0;
-    while (sigwait(set, &sig) != 0) {
+ * Closing the game instead would cost unsaved progress, and leftover mounts don't crash anything.
+ *
+ * Order matters, because the time is short:
+ *  1. nothing new is mounted from now on (a mount under way finishes first);
+ *  2. our drive views come out of every game sandbox at once, whether or not a kit is still mounted
+ *     there: the console's teardown can reach a drive through one (see kl_release_drives). That
+ *     needs no kit lock, so it never waits behind a build or restore;
+ *  3. a kit operation under way gets its moment to finish its step (the lock is kept for good);
+ *  4. log and notify, then exit.
+ * The same runs when the watcher gives up (main below). Only the first caller runs it. */
+static int g_shutting_down;   /* atomic access */
+
+static void shut_down(const char *why) {
+    if (__atomic_exchange_n(&g_shutting_down, 1, __ATOMIC_ACQ_REL)) {
+        for (;;) {
+            pause();   /* the first caller exits the process */
+        }
     }
     uint64_t t0 = kl_now_ms();
+    bool frozen = kl_mounts_freeze(300);
+    char drives[256];
+    int nd = kl_release_drives(drives, sizeof(drives));
     bool held = kl_kits_hold(1000);   /* lets a build or restore under way finish its step */
     char tids[256];
     int n = kl_mounted_kits(tids, sizeof(tids));
-    kl_log(NULL, "stop: signal %d; %s; %s, exiting after %llu ms", sig,
+    kl_log(NULL, "stop: %s; %s; drive views %s; %s; %s, exiting after %llu ms", why,
+           frozen ? "no new mounts" : "a mount was still under way",
+           nd > 0 ? drives : nd == 0 ? "none in game sandboxes" : "mount table unreadable",
            held ? "no kit operation under way" : "a kit operation was still running",
            n > 0 ? tids : n == 0 ? "no kit mounted" : "mount table unreadable",
            (unsigned long long)(kl_now_ms() - t0));
     if (n > 0) {
-        char drives[128];
-        kl_release_drives(drives, sizeof(drives));
         kl_log(NULL, "stop: %d kit(s) left mounted (%s); the next k-inj adopts them, or reboot", n, tids);
         char names[256] = "";
         char *save = NULL;
@@ -43,9 +58,19 @@ static void *stop_thread(void *arg) {
         kl_notify(KL_NAME " closed while a kit was mounted (%s).\nRun " KL_NAME " again or reboot as soon as possible.",
                   names);
     } else {
-        kl_notify(KL_NAME " stopped");
+        kl_notify(KL_NAME " stopped%s", strncmp(why, "signal", 6) ? ", see log" : "");
     }
     _exit(0);
+}
+
+static void *stop_thread(void *arg) {
+    sigset_t *set = arg;
+    int sig = 0;
+    while (sigwait(set, &sig) != 0) {
+    }
+    char why[32];
+    snprintf(why, sizeof(why), "signal %d", sig);
+    shut_down(why);
     return NULL;
 }
 
@@ -111,6 +136,6 @@ int main(void) {
     kl_watch();
 
     kl_log(NULL, "watcher stopped; exiting");
-    kl_notify(KL_NAME " stopped, see log");
+    shut_down("the launch watcher stopped");
     return 1;
 }

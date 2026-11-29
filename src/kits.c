@@ -17,11 +17,18 @@
 
 #define MAX_KIT_FILES 64
 
-/* One lock for every change to kits: builds (web thread, or the watcher at a launch), page edits
- * and restores (web thread), staged swaps and building the launch source (watcher). Recursive, because page handlers that hold
- * it call kit functions that take it too. */
+/* One lock for every change to kits: builds (the web thread, or a queued build's own thread at a
+ * launch), page edits and restores (web thread), staged swaps and building the launch source
+ * (watcher). Recursive, because page handlers that hold it call kit functions that take it too.
+ *
+ * The watcher never waits on it for long: a game's launch can't be held up behind the page. A
+ * holder that only reads kits (the page's status, the needs report, a backup, a build while it
+ * copies, a restore while it unpacks) says so with kl_kits_reading(true), and a launch then goes
+ * ahead without the lock. Every unlock clears it, so a holder that forgets is treated as writing:
+ * the launch waits for it, as for any change to kit files. */
 static pthread_mutex_t g_kits_mx;
 static pthread_once_t  g_kits_once = PTHREAD_ONCE_INIT;
+static bool            g_kits_reading;   /* the holder only reads; atomic access */
 
 static void kits_mx_init(void) {
     pthread_mutexattr_t a;
@@ -34,6 +41,17 @@ static void kits_mx_init(void) {
 static void kits_lock(void) {
     pthread_once(&g_kits_once, kits_mx_init);
     pthread_mutex_lock(&g_kits_mx);
+}
+
+static void kits_unlock(void) {
+    __atomic_store_n(&g_kits_reading, false, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_kits_mx);
+}
+
+/* Called by the holder of the lock: from here on it only reads kits (true), or it is about to change
+ * kit files (false). */
+void kl_kits_reading(bool on) {
+    __atomic_store_n(&g_kits_reading, on, __ATOMIC_RELEASE);
 }
 
 /* For the launch path: wait at most ms for the lock; a game start is never held up behind a
@@ -214,13 +232,23 @@ static bool active_in_use(const char *tid) {
 static int kit_source_locked(const char *tid, char *out, size_t len);
 
 int kl_kit_source(const char *tid, char *out, size_t len) {
+    pthread_once(&g_kits_once, kits_mx_init);
+    if (pthread_mutex_trylock(&g_kits_mx) == 0) {
+        int rc = kit_source_locked(tid, out, len);
+        kits_unlock();
+        return rc;
+    }
+    if (__atomic_load_n(&g_kits_reading, __ATOMIC_ACQUIRE)) {
+        /* Only reading (the page, a backup, a build copying files): no kit file changes under us. */
+        return kit_source_locked(tid, out, len);
+    }
     bool held = kits_lock_wait(1500);
     if (!held) {
         kl_log(tid, "launch: kits busy (restore or edit in progress); building the mount source anyway");
     }
     int rc = kit_source_locked(tid, out, len);
     if (held) {
-        pthread_mutex_unlock(&g_kits_mx);
+        kits_unlock();
     }
     return rc;
 }
@@ -537,6 +565,14 @@ static imp_t install_kit(const char *tid, kit_file_t *files, int nf, const char 
         return IMP_FAILED;
     }
 
+    /* From here kit folders change: a launch waits for the lock again. A game may have started with
+     * the current kit while the files were copied (a launch doesn't wait for a build that only reads):
+     * then the new kit is staged like any build made while the game runs, never renamed under it. */
+    kl_kits_reading(false);
+    if (!defer && had && kit_in_use(tid)) {
+        kl_log(tid, "%s: the game started with this kit while it was built; staging the new kit instead", verb);
+        defer = true;
+    }
     if (defer) {
         char ready[PATH_MAX];
         snprintf(ready, sizeof(ready), "%s/%s.ready", KL_BUILD, tid);
@@ -714,8 +750,9 @@ static int build_locked(const char *tid, bool explicit_run, char *msg, size_t le
 
 int kl_kit_build(const char *tid, bool explicit_run, char *msg, size_t len) {
     kits_lock();
+    kl_kits_reading(true);   /* reading the game and copying into <TID>.tmp; install_kit clears it */
     int rc = build_locked(tid, explicit_run, msg, len);
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
     return rc;
 }
 
@@ -752,9 +789,12 @@ static void commit_one(const char *tid, const char *ready) {
     kl_notify(KL_NAME ": rebuilt kit for %s is in place", name);
 }
 
-bool kl_kit_commit_staged(void) {
-    if (!g_staged) return false;
-    kits_lock();
+int kl_kit_commit_staged(void) {
+    if (!g_staged) return 0;
+    pthread_once(&g_kits_once, kits_mx_init);
+    if (pthread_mutex_trylock(&g_kits_mx) != 0) {
+        return 2;   /* the page or a build holds the kits: the watcher doesn't wait, it tries again soon */
+    }
     g_staged = false;
     DIR *d = opendir(KL_BUILD);
     struct dirent *e;
@@ -774,8 +814,8 @@ bool kl_kit_commit_staged(void) {
     }
     if (d) closedir(d);
     bool waiting = g_staged;
-    pthread_mutex_unlock(&g_kits_mx);
-    return waiting;
+    kits_unlock();
+    return waiting ? 1 : 0;
 }
 
 bool kl_kit_staged(const char *tid) {
@@ -795,7 +835,7 @@ int kl_kit_cancel_build(const char *tid) {
         kl_rmtree(p);
         had |= 2;
     }
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
     return had;
 }
 
@@ -848,7 +888,7 @@ int kl_kit_delete(const char *tid, char *msg, size_t len) {
             rc = 0;
         }
     }
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
     return rc;
 }
 
@@ -867,7 +907,7 @@ int kl_kit_set_locked(const char *tid, bool locked) {
         rc = locked ? lock_kit(tid) : unlock_kit(tid);
     }
     int err = errno;
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
     errno = err;
     return rc;
 }
@@ -943,14 +983,14 @@ int kl_make_test_kit(const char *tid, char *msg, size_t len) {
         goto out;
     }
     set_modes(kit, false);
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
     change_log(tid, "created", "test kit with", ampr->label);
     kl_log(tid, "test kit: created with %s (unlocked; injection is %s)", ampr->label,
            kl_enabled(tid) ? "ON" : "OFF until enabled");
     snprintf(msg, len, "test kit made with %s", ampr->label);
     return 0;
 out:
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
     return rc;
 }
 
@@ -1157,7 +1197,7 @@ int kl_kit_put_file(const char *tid, const char *name, const char *tmp, char *ms
             snprintf(msg, len, "%s", sha);
         }
     }
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
     return rc;
 }
 
@@ -1176,7 +1216,7 @@ int kl_kit_remove_file(const char *tid, const char *name, char *msg, size_t len)
             kl_log(tid, "kit file %s REMOVED", name);
         }
     }
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
     return rc;
 }
 
@@ -1200,7 +1240,7 @@ int kl_kit_restore_file(const char *tid, const char *name, char *msg, size_t len
             kl_log(tid, "kit file %s RESTORED to the original, sha256=%s", name, sha);
         }
     }
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
     return rc;
 }
 
@@ -1221,7 +1261,7 @@ void kl_kits_lock(void) {
 }
 
 void kl_kits_unlock(void) {
-    pthread_mutex_unlock(&g_kits_mx);
+    kits_unlock();
 }
 
 /* Permissions after a restore: as locked or unlocked, by the LOCKED marker. */

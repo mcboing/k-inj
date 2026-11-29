@@ -245,6 +245,7 @@ int kl_backup_build(const char *tid, const char *(*namefn)(const char *), kl_zen
         }
     }
     kl_kits_lock();   /* a consistent snapshot: no build or edit while the list and hashes are taken */
+    kl_kits_reading(true);   /* only reads: a game launching meanwhile doesn't wait for the hashing */
     for (int i = 0; i < nt; i++) {
         add_kit(&l, tids[i]);
     }
@@ -701,6 +702,7 @@ int kl_restore_zip(const char *zip, char *msg, size_t len) {
             goto out;
         }
     }
+    kl_kits_reading(true);   /* phase 1 writes only to restore.tmp: launches don't wait for it */
 
     /* phase 1: extract everything to temporary places and check every hash */
     char tmproot[PATH_MAX];
@@ -738,6 +740,19 @@ int kl_restore_zip(const char *zip, char *msg, size_t len) {
         kl_rmtree(tmproot);
         kl_kits_unlock();
         goto out;
+    }
+
+    /* A game may have started with one of these kits while phase 1 ran (launches don't wait for it):
+     * then nothing is swapped, as when it was running at the start. */
+    kl_kits_reading(false);
+    for (int k = 0; k < nt; k++) {
+        if (kl_kit_in_use(tids[k])) {
+            kl_rmtree(tmproot);
+            kl_kits_unlock();
+            kl_log(tids[k], "restore: the game started with its kit while the backup was checked; nothing restored");
+            snprintf(msg, len, "%s was started with its kit meanwhile; close it first (nothing restored)", tids[k]);
+            goto out;
+        }
     }
 
     /* phase 2: swap each kit in (the current one becomes .prev), set its switches; then the library */

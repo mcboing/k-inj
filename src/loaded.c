@@ -9,13 +9,14 @@
  *   system   anything else (system paths)
  * The result goes to loaded/<TID>.json (last run only), and kit files not loaded are logged.
  * While a console copy is loaded, its exports are recorded for the needs report (syslib cache).
- * A kit build queued from the page (build/<TID>) runs at the first check.
+ * A kit build queued from the page (build/<TID>) starts at the first check, on its own thread.
  *
  * GPL-3.0-or-later, see LICENSE. */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -198,6 +199,58 @@ static void harvest(const track_t *t, const kl_pmod_t *pm, int n) {
     }
 }
 
+/* A kit build queued from the page runs on its own thread: copying and hashing take seconds, and
+ * the watcher (this module's caller) must stay free to take a kit off the moment its game exits.
+ * One at a time; another queued build waits for its game's next launch. */
+static int g_qbuild;   /* a queued build is running; atomic access */
+
+static void queued_build(const char *tid) {
+    char msg[256], flag[PATH_MAX];
+    int rc = kl_kit_build(tid, true, msg, sizeof(msg));
+    if (rc != 1) {
+        snprintf(flag, sizeof(flag), "%s/%s", KL_BUILD, tid);
+        unlink(flag);
+        kl_log(tid, "queued kit build at launch: %s", msg);
+        if (rc == 0) {
+            char name[128];
+            kl_game_label(tid, name, sizeof(name));
+            kl_notify(KL_NAME ": kit built for %s; switch it on to use it", name);
+        }
+    }
+}
+
+static void *queued_build_main(void *arg) {
+    char tid[TID_LEN + 1];
+    snprintf(tid, sizeof(tid), "%s", (const char *)arg);
+    free(arg);
+    queued_build(tid);
+    __atomic_store_n(&g_qbuild, 0, __ATOMIC_RELEASE);
+    return NULL;
+}
+
+static void start_queued_build(const char *tid) {
+    if (__atomic_exchange_n(&g_qbuild, 1, __ATOMIC_ACQ_REL)) {
+        kl_log(tid, "queued kit build: another build is still running; this one runs at the next launch");
+        return;
+    }
+    char *arg = strdup(tid);
+    pthread_attr_t at;
+    pthread_t th;
+    int rc = -1;
+    if (arg && pthread_attr_init(&at) == 0) {
+        pthread_attr_setstacksize(&at, 1024 * 1024);   /* the same call chain as a build from the page */
+        pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+        rc = pthread_create(&th, &at, queued_build_main, arg);
+        pthread_attr_destroy(&at);
+    }
+    if (rc != 0) {
+        free(arg);
+        kl_log(tid, "queued kit build: no thread (errno=%d); building on the watcher", rc);
+        queued_build(tid);
+        __atomic_store_n(&g_qbuild, 0, __ATOMIC_RELEASE);
+    }
+}
+
 static void probe(track_t *t, uint64_t now) {
     int el = (int)((now - t->t0) / 1000);
     kl_pmod_t *pm = malloc(512 * sizeof(kl_pmod_t));
@@ -252,17 +305,7 @@ static void probe(track_t *t, uint64_t now) {
     char flag[PATH_MAX];
     snprintf(flag, sizeof(flag), "%s/%s", KL_BUILD, t->tid);
     if (t->probes == 0 && kl_exists(flag)) {
-        char msg[256];
-        int rc = kl_kit_build(t->tid, true, msg, sizeof(msg));
-        if (rc != 1) {
-            unlink(flag);
-            kl_log(t->tid, "queued kit build at launch: %s", msg);
-            if (rc == 0) {
-                char name[128];
-                kl_game_label(t->tid, name, sizeof(name));
-                kl_notify(KL_NAME ": kit built for %s; switch it on to use it", name);
-            }
-        }
+        start_queued_build(t->tid);
     }
 }
 

@@ -251,20 +251,35 @@ int kl_unmount_fsid(const fsid_t *fsid, int flags) {
 
 typedef bool (*proc_pred)(pid_t pid, const char *tdname, const void *arg);
 
-static pid_t proc_find(proc_pred f, const void *arg, pid_t not_this) {
+/* The process list, with headroom; a few tries when it grows between sizing and reading (ENOMEM).
+ * NULL when it can't be read: callers must tell that apart from "not running". */
+static uint8_t *proc_list(size_t *out_len) {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
-    size_t len = 0;
-    if (sysctl(mib, 4, NULL, &len, NULL, 0) != 0) {
-        return -1;
-    }
-    len += len / 4;
-    uint8_t *buf = malloc(len);
-    if (!buf) {
-        return -1;
-    }
-    if (sysctl(mib, 4, buf, &len, NULL, 0) != 0) {
+    for (int tries = 0; tries < 3; tries++) {
+        size_t len = 0;
+        if (sysctl(mib, 4, NULL, &len, NULL, 0) != 0) {
+            continue;
+        }
+        len += len / 4 + 4096;
+        uint8_t *buf = malloc(len);
+        if (!buf) {
+            return NULL;
+        }
+        if (sysctl(mib, 4, buf, &len, NULL, 0) == 0) {
+            *out_len = len;
+            return buf;
+        }
         free(buf);
-        return -1;
+    }
+    return NULL;
+}
+
+/* The first pid matching f; -1 when none does, KL_PID_UNKNOWN when the list can't be read. */
+static pid_t proc_find(proc_pred f, const void *arg, pid_t not_this) {
+    size_t len = 0;
+    uint8_t *buf = proc_list(&len);
+    if (!buf) {
+        return KL_PID_UNKNOWN;
     }
     pid_t found = -1;
     size_t off = 0;

@@ -1,4 +1,4 @@
-# k-inj 1.0.0-alpha
+# k-inj 1.0.1-alpha
 
 k-inj is a background payload for a jailbroken PS5. When a game launches, it lays a **kit** (that game's replacement system libraries) over the system library folder the game loads from, so the game gets those files instead of the console's copies; everything else in the folder stays as it was. When the game closes, the kit is taken away again. The installed game and the console's files are never changed. A control page in your browser lets you build kits, switch single files on and off, see what the game actually loaded, and measure what a kit costs.
 

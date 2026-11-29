@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +29,9 @@
 #define MAX_DATA     12
 #define MAX_KNOWN    256
 #define NAME_LEN     64
+#define KQ_TRIES     5       /* kevent failures in a row before the watcher gives up */
+#define FAILED_RETRY_MS 5000ULL  /* a failed cleanup: how often what is left is tried again */
+#define PID_UNKNOWN_TRIES 20     /* grace checks (RETRY_MS apart) that may extend it when the process list is unreadable */
 
 typedef struct {
     char   path[PATH_MAX];
@@ -53,12 +57,21 @@ typedef struct {
     bool       applied;              /* a "kit applied" was shown: a "kit removed" follows at exit */
     char       verwarn[96];          /* appended to "kit applied" once per run: game updated since the kit */
     bool       dead;                 /* adopted: the game no longer runs in this sandbox */
+    bool       failed;               /* cleanup failed: what is left is retried quietly, not forgotten */
+    int        unknown;              /* grace checks that couldn't read the process list */
 } session_t;
 
 static int       g_kq = -1;
 static session_t g_s[MAX_SESSIONS];
 static char      g_known[MAX_KNOWN][NAME_LEN];
+static uint32_t  g_known_ino[MAX_KNOWN];   /* each folder's inode: a folder recreated under the same
+                                            * name is a new sandbox (0: unknown, compare names only) */
 static int       g_nknown;
+
+/* Name i of the known list is the same folder as (name, ino) now. */
+static bool same_sandbox(int i, const char *name, uint32_t ino) {
+    return !strcmp(g_known[i], name) && (!g_known_ino[i] || !ino || g_known_ino[i] == ino);
+}
 static struct { pid_t pid; uint64_t until; } g_pending[PENDING_MAX];
 static int       g_npending;
 
@@ -112,6 +125,44 @@ static void schedule_cleanup(session_t *s, uint64_t now, uint64_t wait) {
         s->deadline = now + wait + CLEANUP_TIMEOUT_MS;
         s->next = now + (wait < RETRY_MS ? wait : RETRY_MS);
     }
+}
+
+/* ---------- stopping ----------
+ * Once k-inj is stopping, nothing new is mounted: drive views mounted after the stop took ours out
+ * would be left in the sandbox when the process ends. g_mount_mx is held around each mount the
+ * watcher makes; kl_mounts_freeze() sets the flag and then takes it for good, so a mount already
+ * under way finishes first and none starts after. The watcher only ever tries the lock, never waits. */
+static pthread_mutex_t g_mount_mx = PTHREAD_MUTEX_INITIALIZER;
+static bool            g_stopping;   /* atomic access */
+
+bool kl_mounts_freeze(int ms) {
+    __atomic_store_n(&g_stopping, true, __ATOMIC_RELEASE);
+    for (int i = 0; i <= ms / 10; i++) {
+        if (pthread_mutex_trylock(&g_mount_mx) == 0) {
+            return true;
+        }
+        usleep(10 * 1000);
+    }
+    return false;
+}
+
+bool kl_stopping(void) {
+    return __atomic_load_n(&g_stopping, __ATOMIC_ACQUIRE);
+}
+
+static bool mount_gate(const char *tid, const char *what) {
+    if (!kl_stopping() && pthread_mutex_trylock(&g_mount_mx) == 0) {
+        if (!kl_stopping()) {
+            return true;
+        }
+        pthread_mutex_unlock(&g_mount_mx);
+    }
+    kl_log(tid, "stopping: %s not mounted", what);
+    return false;
+}
+
+static void mount_gate_done(void) {
+    pthread_mutex_unlock(&g_mount_mx);
 }
 
 /* ---------- mounts ---------- */
@@ -171,7 +222,14 @@ static void version_check(session_t *s) {
 /* The unionfs of the kit over common/lib, then verify it is on top. */
 static bool mount_overlay(session_t *s, const char *why) {
     uint64_t t0 = kl_now_ms();
-    if (kl_nmount_unionfs(s->src, s->lib) != 0) {
+    if (!mount_gate(s->tid, "kit")) {
+        return false;
+    }
+    int mrc = kl_nmount_unionfs(s->src, s->lib);
+    int merr = errno;
+    mount_gate_done();
+    if (mrc != 0) {
+        errno = merr;
         int e = errno;
         kl_log(s->tid, "overlay mount FAILED (%s) errno=%d (%s): %s -> %s", why, e, strerror(e), s->src, s->lib);
         char why_s[64];
@@ -234,7 +292,14 @@ static void mount_dir(session_t *s, const char *path, const char *from, int flag
         kl_log(s->tid, "sandbox %s mkdir %s FAILED errno=%d (%s)", from, path, errno, strerror(errno));
         return;
     }
-    if (kl_nmount_nullfs(from, path, flags) != 0) {
+    if (!mount_gate(s->tid, from)) {
+        return;
+    }
+    int mrc = kl_nmount_nullfs(from, path, flags);
+    int merr = errno;
+    mount_gate_done();
+    if (mrc != 0) {
+        errno = merr;
         kl_log(s->tid, "sandbox %s mount FAILED errno=%d (%s): %s", from, errno, strerror(errno), path);
         return;
     }
@@ -416,6 +481,7 @@ static void note_unmanaged(const char *tid) {
 
 static void on_sandbox_change(void) {
     char now[MAX_KNOWN][NAME_LEN];
+    uint32_t now_ino[MAX_KNOWN];
     int nnow = 0;
     DIR *d = opendir(SANDBOX_ROOT);
     if (!d) {
@@ -424,22 +490,27 @@ static void on_sandbox_change(void) {
     struct dirent *e;
     while ((e = readdir(d)) && nnow < MAX_KNOWN) {
         if (e->d_name[0] != '.') {
+            now_ino[nnow] = e->d_fileno;
             snprintf(now[nnow++], NAME_LEN, "%s", e->d_name);
         }
     }
     closedir(d);
 
-    /* Gone: clean up any session of ours there. */
+    /* Gone: clean up any session of ours there. Events arriving together are merged, so a sandbox
+     * removed and created again under the same name shows only as a new inode. */
     for (int i = 0; i < g_nknown; i++) {
         bool still = false;
         for (int j = 0; j < nnow && !still; j++) {
-            still = !strcmp(g_known[i], now[j]);
+            still = same_sandbox(i, now[j], now_ino[j]);
         }
         session_t *s = still ? NULL : find_session(g_known[i]);
         if (s) {
             kl_log(s->tid, "sandbox gone: %s", s->name);
             s->grace = 0;
             schedule_cleanup(s, kl_now_ms(), 0);
+            if (s->failed) {
+                s->next = kl_now_ms();   /* what was left can usually go now */
+            }
         }
     }
     /* New: the fast path for managed titles. */
@@ -448,13 +519,22 @@ static void on_sandbox_change(void) {
     for (int j = 0; j < nnow; j++) {
         bool seen = false;
         for (int i = 0; i < g_nknown && !seen; i++) {
-            seen = !strcmp(g_known[i], now[j]);
+            seen = same_sandbox(i, now[j], now_ino[j]);
         }
         if (!seen) {
+            bool renewed = false;
+            for (int i = 0; i < g_nknown && !renewed; i++) {
+                renewed = !strcmp(g_known[i], now[j]);
+            }
+            if (renewed) {
+                char tid[TID_LEN + 1];
+                kl_log(kl_sandbox_tid(now[j], tid) ? tid : NULL, "sandbox %s was removed and created again", now[j]);
+            }
             snprintf(fresh[nfresh++], NAME_LEN, "%s", now[j]);
         }
     }
     memcpy(g_known, now, sizeof(now[0]) * (size_t)nnow);
+    memcpy(g_known_ino, now_ino, sizeof(now_ino[0]) * (size_t)nnow);
     g_nknown = nnow;
     for (int j = 0; j < nfresh; j++) {
         char tid[TID_LEN + 1];
@@ -510,8 +590,9 @@ static void attach(pid_t pid, const char *tid) {
     s->grace = 0;
     if (s->cleanup) {
         s->cleanup = false;
-        kl_log(tid, "pending cleanup cancelled by exec");
+        kl_log(tid, "pending cleanup cancelled by exec%s", s->failed ? " (it had failed; the game runs here again)" : "");
     }
+    s->failed = false;
     if (!s->lib[0]) {
         kl_log(tid, "exec pid=%d: no <x>/common/lib in %s", pid, s->name);
         toast_fail(s, "no common/lib in sandbox");
@@ -628,6 +709,10 @@ static void tidy_dead(session_t *s) {
         kl_log(s->tid, "tidy %s: the game is running again; left alone", s->name);
         return;
     }
+    if (pid == KL_PID_UNKNOWN && newest_sandbox(s->name, s->tid)) {
+        kl_log(s->tid, "tidy %s: the process list can't be read, so the game may be running; left alone", s->name);
+        return;
+    }
     if (s->lib[0]) {
         kl_mount_t t;
         if (kl_top_mount(s->lib, &t) == 0 && !strcmp(t.on, s->lib)) {
@@ -684,6 +769,24 @@ static void poll_cleanups(void) {
         if (!s->used || !s->cleanup || now < s->next) {
             continue;
         }
+        if (s->failed) {
+            /* Kept after a failed cleanup: a drive view left in a sandbox the console tears down later
+             * is the danger (see kl_release_drives). Retried every few seconds, and at once when the
+             * sandbox goes; a mount that is gone (ENOENT, EINVAL) is dropped. One line when done. */
+            if (unmount_pass(s, false) == EBUSY) {
+                unmount_pass(s, true);
+            }
+            if (!s->ndata && !s->overlay) {
+                kl_log(s->tid, "cleanup done after the earlier failure: %s", s->name);
+                if (s->dead) {
+                    tidy_dead(s);
+                }
+                s->used = false;
+            } else {
+                s->next = now + FAILED_RETRY_MS;
+            }
+            continue;
+        }
         if (s->grace) {
             if (!s->pid && now < s->grace) {
                 /* Adopted with no pid: a game still starting gets the grace to show up. */
@@ -692,6 +795,13 @@ static void poll_cleanups(void) {
                     kl_log(s->tid, "adopted session: game pid=%d found; watching it", pid);
                     attach(pid, s->tid);
                     continue;
+                }
+                if (pid == KL_PID_UNKNOWN && s->unknown < PID_UNKNOWN_TRIES) {
+                    /* Couldn't check: don't let the grace run out on that, up to a limit. */
+                    if (s->unknown++ == 0) {
+                        kl_log(s->tid, "adopted session: process list unreadable; waiting before cleaning up");
+                    }
+                    s->grace += RETRY_MS;
                 }
                 s->next = now + RETRY_MS;
                 continue;
@@ -728,12 +838,16 @@ static void poll_cleanups(void) {
                 if (s->dead) {
                     tidy_dead(s);
                 }
+                s->used = false;
             } else {
-                kl_log(s->tid, "cleanup FAILED errno=%d; overlay=%d, %d nullfs mount(s) left in %s",
-                       forced, s->overlay, s->ndata, s->name);
+                kl_log(s->tid, "cleanup FAILED errno=%d; overlay=%d, %d nullfs mount(s) left in %s; "
+                               "trying again every %llu s", forced, s->overlay, s->ndata, s->name,
+                       (unsigned long long)(FAILED_RETRY_MS / 1000));
                 notify_game(s->tid, KL_NAME ": %s cleanup FAILED, see log%s", NULL);
+                s->failed = true;
+                s->pid = 0;   /* the game is gone: a later process with this pid is not ours */
+                s->next = now + FAILED_RETRY_MS;
             }
-            s->used = false;
         }
     }
 }
@@ -830,8 +944,9 @@ static void adopt(void) {
         uint64_t now = kl_now_ms();
         pid_t pid = kl_find_title_pid(tid);
         /* Dead: an older sandbox of the title, or no game and the overlay already gone (the console
-         * takes it down when the game closes; a game still starting would have it). */
-        if (!newest_sandbox(name, tid) || (pid <= 0 && !overlay)) {
+         * takes it down when the game closes; a game still starting would have it). A process list
+         * that can't be read proves nothing: such a sandbox gets the grace, which checks again. */
+        if (!newest_sandbox(name, tid) || (pid == -1 && !overlay)) {
             kl_log(tid, "adopted %s: the game no longer runs in it (overlay %s, %d data mount(s)); "
                         "removing them now", name, overlay ? "still on" : "already off", ndata);
             s->cleanup = true;
@@ -902,6 +1017,7 @@ int kl_watch(void) {
         struct dirent *e;
         while ((e = readdir(d)) && g_nknown < MAX_KNOWN) {
             if (e->d_name[0] != '.') {
+                g_known_ino[g_nknown] = e->d_fileno;
                 snprintf(g_known[g_nknown++], NAME_LEN, "%s", e->d_name);
             }
         }
@@ -911,6 +1027,7 @@ int kl_watch(void) {
     poll_cleanups();
 
     struct kevent ev[16];
+    int kq_fail = 0;
     for (;;) {
         uint64_t now = kl_now_ms();
         uint64_t wait = vnode_ok ? IDLE_WAIT_MS : RETRY_MS;
@@ -925,7 +1042,10 @@ int kl_watch(void) {
                 }
             }
         }
-        if (kl_kit_commit_staged() && wait > 5000) {
+        int staged = kl_kit_commit_staged();
+        if (staged == 2 && wait > 1000) {
+            wait = 1000;   /* the kits were busy: never wait for them, look again in a second */
+        } else if (staged == 1 && wait > 5000) {
             wait = 5000;   /* a rebuild waits for its game to close: look again soon */
         }
         uint64_t lw = kl_loaded_poll(now);
@@ -938,9 +1058,17 @@ int kl_watch(void) {
             if (errno == EINTR) {
                 continue;
             }
-            kl_log(NULL, "kevent wait failed errno=%d; watcher stops", errno);
+            /* A one-off error shouldn't end the payload: a few tries, then main() takes our drive
+             * views out before exiting, as a stop does. */
+            if (++kq_fail < KQ_TRIES) {
+                kl_log(NULL, "kevent wait failed errno=%d; trying again (%d of %d)", errno, kq_fail, KQ_TRIES - 1);
+                usleep(200 * 1000);
+                continue;
+            }
+            kl_log(NULL, "kevent wait failed errno=%d %d times in a row; watcher stops", errno, kq_fail);
             break;
         }
+        kq_fail = 0;
         /* The sandbox dir is the earlier signal: handle it before execs from the same batch. */
         bool vn = !vnode_ok;
         for (int i = 0; i < n; i++) {
