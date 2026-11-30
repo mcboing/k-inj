@@ -13,7 +13,7 @@ else
     $(error PS5_PAYLOAD_SDK is undefined)
 endif
 
-VERSION := 1.0.1-alpha
+VERSION := 1.0.2-alpha
 ELF     := k-inj.elf
 SRCS    := src/main.c src/guard.c src/log.c src/util.c src/kits.c src/sha256.c src/watcher.c src/web.c src/measure.c src/parts.c src/backup.c src/ident.c src/dyn.c src/procmods.c src/needs.c src/loaded.c src/storage.c
 HDRS    := src/kl.h web/index.html $(wildcard vendor/*/*.sprx)

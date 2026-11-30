@@ -40,6 +40,15 @@ header .sub { color: var(--muted); font-size: 13px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
 .dot.ok { background: var(--on); box-shadow: 0 0 0 3px rgba(34,197,94,.15); }
 .dot.bad { background: var(--bad); box-shadow: 0 0 0 3px rgba(239,68,68,.15); }
+.power {
+  flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel); border: 1px solid var(--line); color: var(--muted); cursor: pointer; padding: 0;
+}
+.power svg { width: 16px; height: 16px; }
+.power:hover { color: #fca5a5; border-color: rgba(239,68,68,.45); background: rgba(239,68,68,.12); }
+.power:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.power:disabled { opacity: .5; cursor: default; }
+.banner.stop { background: rgba(239,68,68,.08); border: 1px solid rgba(239,68,68,.3); color: #fecaca; }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 
@@ -296,8 +305,12 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
       <div class="sub" id="sub">Connecting…</div>
     </div>
     <div class="conn"><span class="dot" id="dot"></span><span id="conn">…</span></div>
+    <button class="power" id="powerbtn" title="Stop k-inj" aria-label="Stop k-inj">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
+    </button>
   </header>
 
+  <div class="banner stop" id="stopbanner">k-inj has stopped. Send it again from your payload loader, then reload this page.</div>
   <div class="banner play" id="playbanner"></div>
 
   <h2>Kits <span class="count" id="kitcount"></span><span class="grow"></span>
@@ -381,6 +394,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
   var last = {};          // section -> last rendered JSON
   var busy = false;
   var failures = 0;
+  var stopped = false;   /* the power button was used: no more polling */
 
   var ICON_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
   var ICON_UNLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>';
@@ -932,7 +946,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
   }
 
   function refresh() {
-    if (busy) return Promise.resolve();
+    if (busy || stopped) return Promise.resolve();
     return fetch("/api/status", { cache: "no-store" }).then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
@@ -1625,15 +1639,38 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
   });
   $("logrefresh").addEventListener("click", loadLog);
 
+  $("powerbtn").addEventListener("click", function () {
+    if (stopped) return;
+    var running = Object.keys(KITMAP).filter(function (t) { return KITMAP[t].active; }).map(function (t) {
+      var r = document.querySelector('.row[data-tid="' + t + '"] .name');
+      return r ? r.textContent : t;
+    });
+    if (!confirm("Stop k-inj?\n\nNew game launches get no kit, and this page goes offline until you send k-inj again." +
+      (running.length ? "\n\nRunning with a kit: " + running.join(", ") + ". The game keeps running; its drive views are taken out now, and its kit stays mounted until k-inj runs again or the console restarts." : ""))) return;
+    var b = $("powerbtn");
+    b.disabled = true;
+    busy = true;
+    post("/api/shutdown").then(function () {
+      stopped = true;
+      $("dot").className = "dot bad";
+      $("conn").textContent = "Stopped";
+      $("stopbanner").className = "banner stop show";
+      toast("k-inj is stopping");
+    }).catch(function (e) {
+      b.disabled = false;
+      toast("Failed: " + e.message, true);
+    }).then(function () { busy = false; });
+  });
+
   refresh().then(refreshMeasure).then(loadStorage);
   setInterval(function () {
-    if (document.hidden) return;
+    if (document.hidden || stopped) return;
     refresh();
     refreshMeasure();
     if ($("logfold").open && $("logfollow").checked) loadLog();
     if ($("storefold").open) loadStorage();
   }, 3000);
-  setInterval(function () { if (!document.hidden && M.live) refreshMeasure(); }, 1000);   /* livelier while recording */
+  setInterval(function () { if (!document.hidden && !stopped && M.live) refreshMeasure(); }, 1000);   /* livelier while recording */
   document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
 })();
 </script>

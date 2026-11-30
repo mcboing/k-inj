@@ -23,10 +23,11 @@
  *     needs no kit lock, so it never waits behind a build or restore;
  *  3. a kit operation under way gets its moment to finish its step (the lock is kept for good);
  *  4. log and notify, then exit.
- * The same runs when the watcher gives up (main below). Only the first caller runs it. */
+ * The same runs when the watcher gives up (main below) and when the control page's power button is
+ * used (web.c, after its answer has been sent). Only the first caller runs it. */
 static int g_shutting_down;   /* atomic access */
 
-static void shut_down(const char *why) {
+void kl_shut_down(const char *why, bool asked) {
     if (__atomic_exchange_n(&g_shutting_down, 1, __ATOMIC_ACQ_REL)) {
         for (;;) {
             pause();   /* the first caller exits the process */
@@ -58,7 +59,7 @@ static void shut_down(const char *why) {
         kl_notify(KL_NAME " closed while a kit was mounted (%s).\nRun " KL_NAME " again or reboot as soon as possible.",
                   names);
     } else {
-        kl_notify(KL_NAME " stopped%s", strncmp(why, "signal", 6) ? ", see log" : "");
+        kl_notify(KL_NAME " stopped%s", asked ? "" : ", see log");
     }
     _exit(0);
 }
@@ -70,7 +71,7 @@ static void *stop_thread(void *arg) {
     }
     char why[32];
     snprintf(why, sizeof(why), "signal %d", sig);
-    shut_down(why);
+    kl_shut_down(why, true);
     return NULL;
 }
 
@@ -136,6 +137,6 @@ int main(void) {
     kl_watch();
 
     kl_log(NULL, "watcher stopped; exiting");
-    shut_down("the launch watcher stopped");
+    kl_shut_down("the launch watcher stopped", false);
     return 1;
 }

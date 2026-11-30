@@ -1,4 +1,4 @@
-# k-inj 1.0.1-alpha
+# k-inj 1.0.2-alpha
 
 k-inj is a background payload for a jailbroken PS5. When a game launches, it lays a **kit** (that game's replacement system libraries) over the system library folder the game loads from, so the game gets those files instead of the console's copies; everything else in the folder stays as it was. When the game closes, the kit is taken away again. The installed game and the console's files are never changed. A control page in your browser lets you build kits, switch single files on and off, see what the game actually loaded, and measure what a kit costs.
 
@@ -61,6 +61,7 @@ If something goes wrong, open **Log** at the bottom of the page, or fetch `/data
 - **Games without a kit:** installed PS5 games with no kit yet, each with **Build kit** and **Test kit**.
 - **Log:** the end of `k-inj.log`, following new lines.
 - **Storage:** what k-inj keeps on the console (log, Measure runs, kits, their `.prev` copies, the library), with **Clear log** and **Delete all runs**.
+- **Power button** (top right): stops k-inj the same way a payload manager does, after asking. If a game is running with its kit, the question says so (see Safety).
 
 Changes apply the next time a game starts. The page refreshes itself, and reloads when k-inj is updated. If the console's network drops, for example after rest mode, the page reopens by itself within a few seconds.
 
@@ -161,7 +162,7 @@ A run stops recording after 2 hours (the game keeps running). Runs are kept unde
 ## Safety
 
 - **Off by default.** Nothing is mounted for a game until you switch it on.
-- **Stopping k-inj while a game runs** (from a payload manager) is safe but leaves work undone. The game keeps running with its kit; k-inj takes its views of your drives out of the game's sandbox and shows *k-inj closed while a kit was mounted*. **Load k-inj again before you close the game**: it takes the game over and cleans up when it closes. If the game closes first, the console can't tidy the game's sandbox and leaves it behind; the next k-inj you load removes it. Nothing is unstable meanwhile: the next launch of that game simply uses a fresh sandbox.
+- **Stopping k-inj while a game runs** (from a payload manager or the page's power button) is safe but leaves work undone. The game keeps running with its kit; k-inj takes its views of your drives out of the game's sandbox and shows *k-inj closed while a kit was mounted*. **Load k-inj again before you close the game**: it takes the game over and cleans up when it closes. If the game closes first, the console can't tidy the game's sandbox and leaves it behind; the next k-inj you load removes it. Nothing is unstable meanwhile: the next launch of that game simply uses a fresh sandbox.
 - **After a crash of k-inj,** or anything else that ends it without the normal stop, do the same: load k-inj again before closing the game. A crash can't take the drive views out, and closing the game without k-inj then lets the console's cleanup remove *empty* folders on your drives through them (folders with anything in them are never touched).
 - **Close games before rest mode.** Rest mode with k-inj loaded and no game running is fine; with a game suspended it hasn't been tested.
 - **Each game's switch is the only control.** Switch a game off and its next launch is stock. To run everything stock, simply don't load k-inj.
@@ -169,7 +170,7 @@ A run stops recording after 2 hours (the game keeps running). Runs are kept unde
 
 ## Updating and removing
 
-- **Update:** with no game running, stop k-inj in your payload manager and load the new `k-inj.elf` (or reboot and load it). Kits, switches, backups and recorded runs live in `/data/k-inj` and carry over. Only one copy runs at a time; a second one refuses to start.
+- **Update:** with no game running, stop k-inj (the page's power button, or your payload manager) and load the new `k-inj.elf` (or reboot and load it). Kits, switches, backups and recorded runs live in `/data/k-inj` and carry over. Only one copy runs at a time; a second one refuses to start.
 - **Remove:** stop loading it. To remove everything it stored, delete `/data/k-inj` over FTP (download any kit backups you want first).
 
 ## Files on the console
@@ -219,7 +220,7 @@ The page does everything; the files are there for FTP access and for when the pa
 | `kit DELETED` | a kit was deleted from the page |
 | `WARNING: kit was made for version X` | the game was updated since the kit was made |
 | `not started: ...` | another copy, or another mounting tool, was found; the line says which |
-| `stop: ...` | k-inj was stopped; whether a kit was still mounted, and which drive views it took out |
+| `stop: ...` | k-inj was stopped (by a signal, the page's power button, or a failed watcher); whether a kit was still mounted, and which drive views it took out |
 | `adopted ...: overlay on ..., pid=N` | a restarted k-inj took over a running game's kit |
 | `adopted ...: the game no longer runs in it` / `tidy ...: removed` | leftovers of an earlier stop, cleaned up |
 | `web: accept failed ...; reopening port` | the network dropped (after rest mode, say); the page came back by itself |

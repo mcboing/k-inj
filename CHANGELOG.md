@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2-alpha
+
+**Power button on the control page**
+- A power button in the top right corner stops k-inj from the page, after asking. It runs the same stop as the payload manager: no new mounts, the drive views come out of every game, a kit change under way gets its moment to finish, then k-inj exits with a log line (`stop: power button on the control page`) and a notification.
+- If a game is running with its kit, the question says so: the game keeps running, and its kit stays mounted until k-inj runs again or the console restarts.
+- Once stopped, the page says so and stops refreshing. Send k-inj again and reload the page to bring it back.
+- The button uses `POST /api/shutdown`, which needs the page's `X-KInj: 1` header like every other change.
+
 ## 1.0.1-alpha
 
 Fixes in how the launch watcher, stopping k-inj and kit changes share the console. What a game gets mounted, the control page, the API and the kit format are unchanged.

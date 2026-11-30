@@ -58,6 +58,13 @@ void kl_notify(const char *fmt, ...) {
     fflush(stdout);
 }
 
+/* main.c's stop: no mounts here, so log and exit (exit, not _exit, so the sanitizers report). */
+void kl_shut_down(const char *why, bool asked) {
+    kl_log(NULL, "stop: %s; exiting", why);
+    kl_notify(KL_NAME " stopped%s", asked ? "" : ", see log");
+    exit(0);
+}
+
 bool kl_is_tid(const char *s) {
     if (!s || strlen(s) != TID_LEN) return false;
     for (int i = 0; i < 4; i++) if (!isupper((unsigned char)s[i])) return false;

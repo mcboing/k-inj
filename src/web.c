@@ -1610,6 +1610,9 @@ static char *find_crlfcrlf(char *p, size_t n) {
     return NULL;
 }
 
+/* Set by POST /api/shutdown; web_main stops k-inj once the answer is out and the socket closed. */
+static char g_stop_by[INET_ADDRSTRLEN + 1];
+
 static void handle(int fd, const char *peer) {
     char *req = malloc(REQ_MAX + 1);
     if (!req) {
@@ -1739,6 +1742,11 @@ static void handle(int fd, const char *peer) {
         char x[8];
         if (!header_get(hdrs, "X-KInj", x, sizeof(x)) || strcmp(x, "1")) {
             respond_error(fd, 403, "missing X-KInj header");
+        } else if (!strcmp(path, "/api/shutdown")) {
+            /* Not under the kits lock: the stop takes it itself, after the mounts are frozen. */
+            kl_log(NULL, "web (%s): stop asked from the control page", peer);
+            respond_json(fd, 200, "{\"ok\":true}");
+            snprintf(g_stop_by, sizeof(g_stop_by), "%s", peer);
         } else if (!strcmp(path, "/api/restore")) {
             char cl[24];
             g_body = end + 4;
@@ -1860,6 +1868,12 @@ static void *web_main(void *arg) {
         inet_ntop(AF_INET, &peer.sin_addr, ip, sizeof(ip));
         handle(c, ip);
         close(c);
+        if (g_stop_by[0]) {
+            char why[64];
+            snprintf(why, sizeof(why), "power button on the control page (%s)", g_stop_by);
+            close(s);   /* no more requests while stopping */
+            kl_shut_down(why, true);
+        }
     }
     return NULL;
 }

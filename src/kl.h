@@ -23,7 +23,7 @@
 #define KL_NAME        "k-inj"
 #define KL_PROC_NAME   "k-inj.elf"
 #ifndef KL_VERSION
-#define KL_VERSION     "1.0.1-alpha"
+#define KL_VERSION     "1.0.2-alpha"
 #endif
 
 /* Everything k-inj owns lives under ROOT. Overridable for the host test build. */
@@ -287,6 +287,11 @@ int      kl_storage_json(char *out, size_t len);
 
 /* ---- web.c ---- */
 void kl_web_start(void);                /* control page thread on KL_WEB_PORT */
+
+/* ---- main.c ---- */
+/* The one stop path (signal, the page's power button, a failed watcher). asked: someone chose to
+ * stop k-inj, so the toast doesn't point at the log. Only the first caller runs it; it never returns. */
+void kl_shut_down(const char *why, bool asked) __attribute__((noreturn));
 
 /* ---- watcher.c ---- */
 int  kl_watch(void);                    /* never returns unless kqueue fails */
