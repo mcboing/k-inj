@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0-beta
+
+**Drive views without a kit**
+- A game switched on now gets `/data` and the mounted drives in its sandbox even when its kit has no files, or every file is switched off. Before, they went in only together with a kit, so homebrew with no kit couldn't see `/data`.
+- **Test kit** is now **Create kit**: it makes an empty, unlocked kit instead of one holding ampr-emu-ng. Add ampr-emu-ng with **Add from k-inj** if you want it. The API call is now `/api/createkit` (was `/api/testkit`).
+- The switch of a kit with no files can be turned on.
+- Adding a file to a kit restored from a backup with no files works (the zip held no empty `fakelib` folder).
+- Error reports say so too: `kit.txt` reads *drive views only* for a game switched on with no kit files on, instead of *nothing mounted*.
+- New log lines: `the kit has no files; drive views only`, `every kit file is switched off; drive views only`, and `exec pid=…: drive views only`. No notification is shown in this mode.
+- First beta. Tested on firmware 13.20.
+
 ## 1.1.0-alpha
 
 **Error reports**

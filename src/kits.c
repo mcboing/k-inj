@@ -91,6 +91,12 @@ bool kl_enabled(const char *tid) {
     return kl_exists(p);
 }
 
+bool kl_kit_exists(const char *tid) {
+    char p[PATH_MAX];
+    snprintf(p, sizeof(p), "%s/%s", KL_KITS, tid);
+    return kl_is_dir(p);
+}
+
 static int copy_file(const char *from, const char *to);
 static void change_log(const char *tid, const char *what, const char *name, const char *sha);
 
@@ -309,6 +315,11 @@ static int kit_source_locked(const char *tid, char *out, size_t len) {
 
 bool kl_managed(const char *tid) {
     return kl_enabled(tid) && kl_kit_ready(tid) && files_on(tid) > 0;
+}
+
+/* The game's switch is on: its sandbox gets the drive views, and the kit too when a file is on. */
+bool kl_switched_on(const char *tid) {
+    return kl_enabled(tid) && kl_kit_exists(tid);
 }
 
 bool kl_kit_locked(const char *tid) {
@@ -926,9 +937,9 @@ int kl_set_enabled(const char *tid, bool on) {
     return unlink(p) == 0 || errno == ENOENT ? 0 : -1;
 }
 
-/* A test kit: a new, unlocked kit holding the bundled ampr-emu-ng (parts.c), for games without a
- * kit. Edit it from the page (Add a file, Add from k-inj, Replace). */
-int kl_make_test_kit(const char *tid, char *msg, size_t len) {
+/* Create kit: a new, unlocked kit with an empty fakelib, for games without a kit. Switched on, it
+ * gives the game the drive views alone; add libraries from the page (Add a file, Add from k-inj). */
+int kl_make_empty_kit(const char *tid, char *msg, size_t len) {
     char kit[PATH_MAX], tmp[PATH_MAX], tmplib[PATH_MAX];
     snprintf(kit, sizeof(kit), "%s/%s", KL_KITS, tid);
     snprintf(tmp, sizeof(tmp), "%s/%s.tmp", KL_KITS, tid);
@@ -937,33 +948,14 @@ int kl_make_test_kit(const char *tid, char *msg, size_t len) {
         snprintf(msg, len, "game not installed");
         return -1;
     }
-    if (kl_exists(kit)) {
-        snprintf(msg, len, "this game already has a kit");
-        return -1;
-    }
-    const kl_part_t *ampr = NULL;
-    for (int i = 0; i < kl_nparts && !ampr; i++) {
-        if (!strcmp(kl_parts[i].id, "ampr")) {
-            ampr = &kl_parts[i];
-        }
-    }
-    char from[PATH_MAX], to[PATH_MAX], sha[65] = "";
-    if (!ampr || !kl_part_path(ampr, from, sizeof(from))) {
-        snprintf(msg, len, "cannot write the bundled ampr-emu-ng to %s (errno %d)", KL_PARTS, errno);
-        return -1;
-    }
     kits_lock();
     int rc = -1;
-    kl_rmtree(tmp);
-    snprintf(to, sizeof(to), "%s/%s", tmplib, ampr->file);
-    if (kl_mkdirs(tmplib, 0777) != 0 || copy_file(from, to) != 0 || kl_sha256_file(to, sha) != 0) {
-        snprintf(msg, len, "cannot create the kit (errno %d)", errno);
-        kl_rmtree(tmp);
+    if (kl_exists(kit)) {
+        snprintf(msg, len, "this game already has a kit");
         goto out;
     }
-    struct stat st;
-    stat(to, &st);
-    char ver[32] = "unknown", when[32], js[2048], jpath[PATH_MAX];
+    kl_rmtree(tmp);
+    char ver[32] = "unknown", when[32], js[1024], jpath[PATH_MAX];
     kl_content_version(tid, ver, sizeof(ver));
     time_t now = time(NULL);
     struct tm tm;
@@ -971,23 +963,22 @@ int kl_make_test_kit(const char *tid, char *msg, size_t len) {
     strftime(when, sizeof(when), "%Y-%m-%dT%H:%M:%SZ", &tm);
     snprintf(js, sizeof(js),
              "{\n  \"title_id\": \"%s\",\n  \"content_version\": \"%s\",\n"
-             "  \"source\": \"test kit\",\n  \"source_path\": \"%s\",\n"
+             "  \"source\": \"created kit\",\n  \"source_path\": \"\",\n"
              "  \"imported_at\": \"%s\",\n  \"imported_by\": \"" KL_NAME " " KL_VERSION "\",\n"
-             "  \"locked\": false,\n  \"files\": [\n"
-             "    {\"name\": \"%s\", \"size\": %lld, \"sha256\": \"%s\"}\n  ]\n}\n",
-             tid, ver, from, when, ampr->file, (long long)st.st_size, sha);
+             "  \"locked\": false,\n  \"files\": []\n}\n",
+             tid, ver, when);
     snprintf(jpath, sizeof(jpath), "%s/kit.json", tmp);
-    if (write_text(jpath, js, 0666) != 0 || rename(tmp, kit) != 0) {
-        snprintf(msg, len, "cannot write the kit (errno %d)", errno);
+    if (kl_mkdirs(tmplib, 0777) != 0 || write_text(jpath, js, 0666) != 0 || rename(tmp, kit) != 0) {
+        snprintf(msg, len, "cannot create the kit (errno %d)", errno);
         kl_rmtree(tmp);
         goto out;
     }
     set_modes(kit, false);
     kits_unlock();
-    change_log(tid, "created", "test kit with", ampr->label);
-    kl_log(tid, "test kit: created with %s (unlocked; injection is %s)", ampr->label,
-           kl_enabled(tid) ? "ON" : "OFF until enabled");
-    snprintf(msg, len, "test kit made with %s", ampr->label);
+    change_log(tid, "created", "empty", NULL);
+    kl_log(tid, "kit created, empty (unlocked; switch %s: %s)", kl_enabled(tid) ? "ON" : "off",
+           kl_enabled(tid) ? "drive views only until a file is added" : "nothing is mounted until you switch it on");
+    snprintf(msg, len, "kit created");
     return 0;
 out:
     kits_unlock();
@@ -1027,7 +1018,7 @@ int kl_kit_add_part(const char *tid, const char *id, char *msg, size_t len) {
 
 /* Changed by hand = the kit's files differ from what kit.json recorded when it was made (a file replaced,
  * added or removed). Restoring every file makes it unchanged again; changes.log is history only.
- * A test kit counts as hand-made whatever its files: it was not built from the game. A kit whose
+ * A test kit or a created kit counts as hand-made whatever its files: it was not built from the game. A kit whose
  * kit.json lists no files cannot be judged and counts as unchanged. */
 static bool kit_changed(const char *tid) {
     char kj[PATH_MAX], lib[PATH_MAX];
@@ -1047,7 +1038,7 @@ static bool kit_changed(const char *tid) {
     js[n] = '\0';
     char source[48] = "";
     kl_json_string(js, "source", source, sizeof(source));
-    if (!strcmp(source, "test kit")) {
+    if (!strcmp(source, "test kit") || !strcmp(source, "created kit")) {
         free(js);
         return true;
     }
@@ -1181,6 +1172,9 @@ int kl_kit_put_file(const char *tid, const char *name, const char *tmp, char *ms
         }
         keep_original(tid, name);
         kl_sha256_file(tmp, sha);
+        char lib[PATH_MAX];
+        kl_kit_fakelib(tid, lib, sizeof(lib));
+        kl_mkdirs(lib, 0777);   /* a restored empty kit has none: a zip holds no empty folders */
         if (rename(tmp, to) != 0) {
             snprintf(msg, len, "cannot place the file (errno %d)", errno);
             rc = -1;

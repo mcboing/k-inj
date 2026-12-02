@@ -375,7 +375,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
       Games without a kit <span class="count" id="othercount"></span></summary>
     <div class="card list">
       <div id="others"></div>
-      <div class="note">No kit for these yet. <b>Build kit</b> copies the game's own fakelib (a backport folder in a homebrew folder's <code>backports</code>, or the installed game's) and adds the PlayGo stub or the DLC emulator when the game needs one. When the game's files are readable only while it starts, the kit is built at its next launch. <b>Test kit</b> makes a new, unlocked kit with k-inj's bundled ampr-emu-ng, to build on or to compare against a game that runs without one.</div>
+      <div class="note">No kit for these yet. <b>Build kit</b> copies the game's own fakelib (a backport folder in a homebrew folder's <code>backports</code>, or the installed game's) and adds the PlayGo stub or the DLC emulator when the game needs one. When the game's files are readable only while it starts, the kit is built at its next launch. <b>Create kit</b> makes a new, unlocked, empty kit: switched on, the game gets <code>/data</code> and the mounted drives in its sandbox (homebrew that reads <code>/data</code> needs this), and you can add libraries to it.</div>
     </div>
   </details>
 
@@ -718,14 +718,17 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
     if (!k.installed) tags.push('<span class="tag bad">Not installed</span>');
     else if (k.kit_version && k.game_version && k.kit_version !== k.game_version)
       tags.push('<span class="tag warn">Game updated since the kit was made</span>');
-    if (!k.ready) tags.push('<span class="tag bad">Kit is empty</span>');
+    var filesOn = k.files.filter(function (f) { return f.on !== false && f.status !== "removed" && f.status !== "missing"; }).length;
+    if (!filesOn) tags.push('<span class="tag" title="With the game switched on, its sandbox gets /data and the mounted drives, and no libraries are mounted">' +
+      (k.ready ? "Every file off: drive views only" : "No files: drive views only") + '</span>');
     if (k.source === "emulator-only test kit") tags.push('<span class="tag">Test kit</span>');
     if (k.changed) {
       var diffs = k.files.filter(function (f) { return f.status && f.status !== "original"; })
         .map(function (f) { return f.name + " (" + f.status + ")"; });
+      var made = { "test kit": "Test kit", "created kit": "Created kit" }[k.source];
       tags.push('<span class="tag warn" title="' + esc(diffs.length ? "Differs from the kit as made: " + diffs.join(", ") :
-        (k.source === "test kit" ? "A test kit: made by hand" : "A recorded file is missing")) + '">' +
-        (k.source === "test kit" && !diffs.length ? "Test kit" : "Changed by hand") + '</span>');
+        (made ? "Made on the page, not built from the game" : "A recorded file is missing")) + '">' +
+        (made && !diffs.length ? made : "Changed by hand") + '</span>');
     }
     var offFiles = k.files.filter(function (f) { return f.on === false && f.status !== "removed" && f.status !== "missing"; });
     if (offFiles.length) tags.push('<span class="tag warn" title="' + esc(offFiles.map(function (f) { return f.name; }).join(", ")) + '">' +
@@ -779,8 +782,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
         '<div class="info"><div class="name">' + esc(title) + '</div><div class="meta">' + meta + '</div>' +
         '<div class="tags">' + tags.join("") + '</div></div>' +
         '<span class="swlabel">' + (k.enabled ? "On" : "Off") + '</span>' +
-        '<button class="sw" role="switch" data-act="enable" aria-checked="' + k.enabled + '" aria-label="Inject ' + esc(title) + '"' +
-          (k.ready ? "" : " disabled") + '></button>' +
+        '<button class="sw" role="switch" data-act="enable" aria-checked="' + k.enabled + '" aria-label="Inject ' + esc(title) + '"></button>' +
         '<button class="more" data-act="more" aria-label="Details">' + ICON_CHEV + '</button>' +
       '</div>' +
       '<div class="detail">' +
@@ -949,7 +951,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
       last.kits = kj;
       setTimeout(decorateReportButtons, 0);
       $("kits").innerHTML = s.kits.length ? s.kits.map(kitRow).join("") :
-        '<div class="empty">No kits yet. Open <b>Games without a kit</b> below: <b>Build kit</b> takes the game\'s own fakelib, <b>Test kit</b> starts from k-inj\'s bundled libraries.</div>';
+        '<div class="empty">No kits yet. Open <b>Games without a kit</b> below: <b>Build kit</b> takes the game\'s own fakelib, <b>Create kit</b> makes an empty one: switched on, the game gets its drive views, and you can add libraries to it.</div>';
     }
 
     $("othersfold").style.display = s.others.length ? "" : "none";
@@ -960,7 +962,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
       setTimeout(decorateReportButtons, 0);
       $("others").innerHTML = s.others.map(function (o) {
         return '<div class="mini" data-tid="' + esc(o.tid) + '">' + icon(o.tid) + '<span>' + esc(o.name || o.tid) + '</span><span class="tid">' + esc(o.tid) + '</span>' +
-          buildBtn(o) + '<button class="btn" data-act="testkit">Test kit</button>' +
+          buildBtn(o) + '<button class="btn" data-act="createkit" title="An empty kit: switched on, the game gets /data and the mounted drives; add libraries to it from its details">Create kit</button>' +
           '<button class="btn" data-act="report" title="Record this game\'s next launch, start to finish, for a bug report">Error report…</button></div>';
       }).join("");
     }
@@ -1591,17 +1593,17 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
     return true;
   }
 
-  function testKit(ev) {
+  function createKit(ev) {
     if (buildKit(ev)) return;
-    var b = ev.target.closest('[data-act="testkit"]');
+    var b = ev.target.closest('[data-act="createkit"]');
     if (!b) return;
     var row = b.closest(".mini, .main");
     var tid = row.getAttribute("data-tid") || b.getAttribute("data-tid");
     var nm = (row.querySelector(".name") || row.children[1]).textContent;
-    if (!confirm("Make a test kit for " + nm + "?\n\nA new, unlocked kit with k-inj's bundled ampr-emu-ng. Open it to add more libraries (Add a file, Add from k-inj) or swap them (Replace). It is off until you switch the game on.")) return;
-    act(post("/api/testkit?tid=" + encodeURIComponent(tid)), "Test kit made. It is off until you switch it on.");
+    if (!confirm("Create a kit for " + nm + "?\n\nA new, unlocked, empty kit. Switched on, the game gets /data and the mounted drives in its sandbox, with no libraries changed. Open it to add libraries (Add a file, Add from k-inj). It is off until you switch the game on.")) return;
+    act(post("/api/createkit?tid=" + encodeURIComponent(tid)), "Kit created. It is off until you switch it on.");
   }
-  $("others").addEventListener("click", testKit);
+  $("others").addEventListener("click", createKit);
 
   /* ---------- error reports ---------- */
   var CAPTURE = [

@@ -372,9 +372,15 @@ static void collect_kit(void) {
     if (dc) {
         closedir(dc);
     }
-    fprintf(f, "kit: %s; injection %s%s\n", ready ? "present" : "none", enabled ? "on" : "off",
-            !ready || !enabled ? " (nothing mounted)"
-            : nfiles && noff == nfiles ? "; every file switched off (nothing mounted)" : "");
+    /* Switched on with a kit folder = drive views at least; the kit's files only when one is on. */
+    bool exists = kl_kit_exists(g.tid), views = enabled && exists;
+    const char *mounted = !views ? " (nothing mounted)"
+                          : !ready ? " (drive views only: /data and the mounted drives, no libraries)"
+                          : nfiles && noff == nfiles ? "; every file switched off (drive views only: /data and the "
+                                                       "mounted drives, no libraries)"
+                          : "";
+    fprintf(f, "kit: %s; injection %s%s\n", ready ? "present" : exists ? "present, no files" : "none",
+            enabled ? "on" : "off", mounted);
     DIR *d = ready ? opendir(fakelib) : NULL;
     struct dirent *e;
     while (d && (e = readdir(d))) {
@@ -401,7 +407,8 @@ static void collect_kit(void) {
         closedir(d);
     }
     if (!ready) {
-        fprintf(f, "  (no kit for this title: the game runs with the console's own libraries)\n");
+        fprintf(f, "  (%s: the game runs with the console's own libraries)\n",
+                exists ? "the kit has no files" : "no kit for this title");
     }
     fclose(f);
 }

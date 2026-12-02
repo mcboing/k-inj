@@ -159,7 +159,7 @@ int kl_release_drives(char *list, size_t len) {
             continue;   /* ours only: <sandbox>/mnt/usbN from /mnt/usbN */
         }
         snprintf(name, sizeof(name), "%.*s", (int)(e - s), s);
-        if (!kl_sandbox_tid(name, tid) || !kl_kit_ready(tid)) {
+        if (!kl_sandbox_tid(name, tid) || !kl_kit_exists(tid)) {
             continue;
         }
         if (kl_unmount_fsid(&m->fsid, 0) == 0) {

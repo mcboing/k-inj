@@ -1,8 +1,8 @@
-# k-inj 1.1.0-alpha
+# k-inj 1.1.0-beta
 
 k-inj is a background payload for a jailbroken PS5. When a game launches, it lays a **kit** (that game's replacement system libraries) over the system library folder the game loads from, so the game gets those files instead of the console's copies; everything else in the folder stays as it was. When the game closes, the kit is taken away again. The installed game and the console's files are never changed. A control page in your browser lets you build kits, switch single files on and off, see what the game actually loaded, and measure what a kit costs.
 
-> **Alpha.** So far tested only on firmware 13.20 with kstuff 1.15 test3, on installed fake-package games. Keep backups of your kits, and use it with games you can afford to reinstall.
+> **Beta.** So far tested only on firmware 13.20 with kstuff 1.15 test3, on installed fake-package games. Keep backups of your kits, and use it with games you can afford to reinstall.
 
 ## What it is for
 
@@ -58,7 +58,7 @@ If something goes wrong, open **Log** at the bottom of the page, or fetch `/data
 - **Error report:** records one launch of a game from start to finish, for you to download and send (below).
 - **Library:** the libraries k-inj bundles for kits: ampr-emu-ng, the PlayGo stub, the DLC emulator and LocusPocus (a PlayGo emulator for Unreal dumps). Upload a newer build to update one; kits with another build of it then offer **Update to library build**, and **Apply to kits** updates every unlocked kit at once. The PlayGo stub and LocusPocus are both `libScePlayGo.sprx` but separate entries: a kit holding one is only ever offered updates of that one.
 - **Measure:** recorded game launches for comparisons (below).
-- **Games without a kit:** installed PS5 games with no kit yet, each with **Build kit** and **Test kit**.
+- **Games without a kit:** installed PS5 games with no kit yet, each with **Build kit** and **Create kit**.
 - **Log:** the end of `k-inj.log`, following new lines.
 - **Storage:** what k-inj keeps on the console (log, Measure runs, kits, their `.prev` copies, the library), with **Clear log** and **Delete all runs**.
 - **Power button** (top right): stops k-inj the same way a payload manager does, after asking. If a game is running with its kit, the question says so (see Safety).
@@ -100,9 +100,11 @@ An installed game's own files can only be read while it starts or runs, so:
 
 The kit it replaces is kept as `<TID>.prev`.
 
-### Test kits
+### Created kits and drive views
 
-**Test kit** makes a new, unlocked kit holding k-inj's bundled ampr-emu-ng, for a game without a kit. Build on it with **Add from k-inj** (PlayGo stub, LocusPocus, DLC emulator), **Add a file** and **Replace**.
+A game switched on gets `/data` and the mounted drives (`/mnt/usbN`, `/mnt/extN`) in its sandbox, even when its kit has no files or every file is switched off. Homebrew that reads its own files under `/data` needs this.
+
+**Create kit** makes a new, unlocked, empty kit for a game without a kit. Switch the game on and it gets the drive views alone, with no libraries changed. Build on it with **Add from k-inj** (ampr-emu-ng, PlayGo stub, LocusPocus, DLC emulator), **Add a file** and **Replace**.
 
 ### Locking
 
@@ -230,7 +232,7 @@ The page does everything; the files are there for FTP access and for when the pa
 | `kit present but not enabled` | the game has a kit but its switch is off: nothing mounted |
 | `file switches: mounting N file(s), left out: ...` | some kit files are switched off |
 | `kit files listed in kit.json but not in the kit: ...` | files were removed or deleted from the kit; the rest is mounted |
-| `kit has no files to mount ...; not mounting` | the game's switch is on, but its kit is empty |
+| `the kit has no files; drive views only` / `every kit file is switched off; drive views only` | the game's switch is on, but no kit file is: only `/data` and the drives go into its sandbox |
 | `common/lib occupied by unionfs from ...` | another tool already mounted there |
 | `cleanup done at exit` | everything was removed the moment the game closed |
 | `cleanup FAILED` | something stayed mounted: send the log |

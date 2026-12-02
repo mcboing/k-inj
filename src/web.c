@@ -517,7 +517,7 @@ static void kit_json(buf_t *b, const char *tid, const kl_mount_t *m, int nm) {
         b_fmt(b, ",\"status\":\"missing\",\"original_kept\":false}");
         any_diff = true;
     }
-    b_fmt(b, "],\"changed\":%s}", any_diff || !strcmp(source, "test kit") ? "true" : "false");
+    b_fmt(b, "],\"changed\":%s}", any_diff || !strcmp(source, "test kit") || !strcmp(source, "created kit") ? "true" : "false");
     free(js);
 }
 
@@ -1669,14 +1669,14 @@ static void handle_post_locked(int fd, const char *path, const char *q, const ch
         free(b.p);
         return;
     }
-    if (!strcmp(path, "/api/testkit")) {
+    if (!strcmp(path, "/api/createkit")) {
         char msg[160];
         if (!kl_is_tid(tid)) {
             respond_error(fd, 400, "need tid=<TITLE ID>");
             return;
         }
-        if (kl_make_test_kit(tid, msg, sizeof(msg)) != 0) {
-            kl_log(tid, "web (%s): test kit not made: %s", peer, msg);
+        if (kl_make_empty_kit(tid, msg, sizeof(msg)) != 0) {
+            kl_log(tid, "web (%s): kit not created: %s", peer, msg);
             respond_error(fd, 409, msg);
             return;
         }

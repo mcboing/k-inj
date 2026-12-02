@@ -45,6 +45,7 @@ typedef struct {
     char       lib[PATH_MAX];        /* <sandbox>/<x>/common/lib, "" until found */
     char       src[PATH_MAX];        /* kit fakelib */
     bool       overlay;              /* our unionfs is mounted */
+    bool       views;                /* drive views only: switched on, but no kit file to mount */
     fsid_t     ofsid;
     data_mnt_t data[MAX_DATA];       /* our nullfs mounts, oldest first */
     int        ndata;
@@ -111,7 +112,12 @@ static session_t *new_session(const char *name, const char *tid) {
             s->used = true;
             snprintf(s->name, sizeof(s->name), "%s", name);
             snprintf(s->tid, sizeof(s->tid), "%s", tid);
-            kl_kit_source(tid, s->src, sizeof(s->src));   /* the kit, or its switched-on files */
+            s->views = !kl_managed(tid);
+            if (s->views) {
+                kl_kit_fakelib(tid, s->src, sizeof(s->src));   /* nothing of it is mounted */
+            } else {
+                kl_kit_source(tid, s->src, sizeof(s->src));    /* the kit, or its switched-on files */
+            }
             return s;
         }
     }
@@ -396,6 +402,18 @@ static int unmount_pass(session_t *s, bool force) {
 
 /* ---------- fast path: sandbox seen ---------- */
 
+/* Switched on, but no kit file to mount: why, once per launch. The sandbox gets the drive views alone. */
+static void note_views_only(const char *tid) {
+    char gone[512];
+    int nmiss = kl_kit_missing(tid, gone, sizeof(gone));
+    const char *why = !kl_kit_ready(tid) ? "the kit has no files" : "every kit file is switched off";
+    if (nmiss) {
+        kl_log(tid, "%s (missing: %s); drive views only", why, gone);
+    } else {
+        kl_log(tid, "%s; drive views only", why);
+    }
+}
+
 static void fast_mount(const char *name, const char *tid) {
     uint64_t t0 = kl_now_ms();
     kl_log(tid, "sandbox seen: %s/%s", SANDBOX_ROOT, name);
@@ -409,7 +427,11 @@ static void fast_mount(const char *name, const char *tid) {
     if (!s) {
         return;
     }
-    version_check(s);
+    if (s->views) {
+        note_views_only(tid);
+    } else {
+        version_check(s);
+    }
     char root[PATH_MAX];
     snprintf(root, sizeof(root), "%s/%s", SANDBOX_ROOT, name);
     bool done = false;
@@ -421,7 +443,11 @@ static void fast_mount(const char *name, const char *tid) {
         if (s->lib[0]) {
             kl_mount_t t;
             if (kl_top_mount(s->lib, &t) == 0 && !strcmp(t.on, s->lib)) {
-                if (kl_is_our_overlay(&t, s->src)) {
+                if (s->views) {
+                    /* Same moment as with a kit: the sandbox is set up once common/lib is mounted. */
+                    kl_log(tid, "common/lib ready after %llu ms; drive views only", (unsigned long long)waited);
+                    mount_data(s);
+                } else if (kl_is_our_overlay(&t, s->src)) {
                     kl_log(tid, "common/lib already has our overlay: %s", s->lib);
                     s->overlay = true;
                     s->applied = true;
@@ -461,22 +487,9 @@ static void fast_mount(const char *name, const char *tid) {
 }
 
 static void note_unmanaged(const char *tid) {
-    char kit[PATH_MAX], gone[512];
-    snprintf(kit, sizeof(kit), "%s/%s", KL_KITS, tid);
-    if (!kl_is_dir(kit)) {
-        return;   /* no kit: not ours, say nothing */
-    }
-    int nmiss = kl_kit_missing(tid, gone, sizeof(gone));
-    if (!kl_enabled(tid)) {
+    if (kl_kit_exists(tid)) {
         kl_log(tid, "kit present but not enabled (no %s/%s); not mounting", KL_ENABLED, tid);
-    } else if (!kl_kit_ready(tid)) {
-        kl_log(tid, "kit has no files to mount (its fakelib is empty%s%s); not mounting", nmiss ? "; missing: " : "", nmiss ? gone : "");
-    } else if (nmiss) {
-        kl_log(tid, "no kit file to mount: the files present are switched off, and %s %s missing; not mounting",
-               gone, nmiss == 1 ? "is" : "are");
-    } else {
-        kl_log(tid, "every kit file is switched off; not mounting");
-    }
+    }   /* no kit: not ours, say nothing */
 }
 
 static void on_sandbox_change(void) {
@@ -541,7 +554,7 @@ static void on_sandbox_change(void) {
         if (!kl_sandbox_tid(fresh[j], tid)) {
             continue;
         }
-        if (kl_managed(tid)) {
+        if (kl_switched_on(tid)) {
             fast_mount(fresh[j], tid);
         } else {
             note_unmanaged(tid);
@@ -579,21 +592,28 @@ static void attach(pid_t pid, const char *tid) {
             if (!s) {
                 return;
             }
-            version_check(s);
+            if (s->views) {
+                note_views_only(tid);
+            } else {
+                version_check(s);
+            }
         }
     }
     if (!s->lib[0]) {
         kl_find_lib(s->name, s->lib, sizeof(s->lib));
     }
-    bool on_top = top_is_ours(s);
-    kl_log(tid, "exec pid=%d sandbox=%s: overlay %s", pid, s->name, on_top ? "already there" : "MISSING");
+    bool on_top = !s->views && top_is_ours(s);
+    kl_log(tid, "exec pid=%d sandbox=%s: %s", pid, s->name,
+           s->views ? "drive views only" : on_top ? "overlay already there" : "overlay MISSING");
     s->grace = 0;
     if (s->cleanup) {
         s->cleanup = false;
         kl_log(tid, "pending cleanup cancelled by exec%s", s->failed ? " (it had failed; the game runs here again)" : "");
     }
     s->failed = false;
-    if (!s->lib[0]) {
+    if (s->views) {
+        mount_data(s);   /* mount_dir keeps what is already there */
+    } else if (!s->lib[0]) {
         kl_log(tid, "exec pid=%d: no <x>/common/lib in %s", pid, s->name);
         toast_fail(s, "no common/lib in sandbox");
     } else if (on_top) {
@@ -628,7 +648,7 @@ static void on_exec(pid_t pid) {
     }
     char tid[TID_LEN + 1];
     if (kl_title_of(pid, tid)) {
-        if (kl_managed(tid)) {
+        if (kl_switched_on(tid)) {
             attach(pid, tid);
         }
         kl_loaded_seen(pid, tid);   /* after the mount: what it loads is checked from 5 s on */
@@ -647,7 +667,7 @@ static void poll_pending(void) {
         bool found = kl_title_of(pid, tid);
         if (found || now >= g_pending[i].until || !kl_alive(pid)) {
             g_pending[i] = g_pending[--g_npending];
-            if (found && kl_managed(tid)) {
+            if (found && kl_switched_on(tid)) {
                 attach(pid, tid);
             }
             if (found) {
@@ -925,7 +945,7 @@ static void adopt(void) {
         }
         /* Data mounts alone count only where a kit of ours exists: anything else mounting /data into
          * a sandbox isn't ours to take. */
-        if (!overlay && (!ndata || !kl_kit_ready(tid))) {
+        if (!overlay && (!ndata || !kl_kit_exists(tid))) {
             continue;
         }
         session_t *s = new_session(name, tid);
@@ -937,6 +957,7 @@ static void adopt(void) {
             snprintf(s->src, sizeof(s->src), "%s", src);   /* what is mounted, kit or active dir */
         }
         s->overlay = overlay;
+        s->views = !overlay;
         s->ofsid = ofsid;
         s->toasted = true;
         memcpy(s->data, data, sizeof(data));

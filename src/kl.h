@@ -23,7 +23,7 @@
 #define KL_NAME        "k-inj"
 #define KL_PROC_NAME   "k-inj.elf"
 #ifndef KL_VERSION
-#define KL_VERSION     "1.1.0-alpha"
+#define KL_VERSION     "1.1.0-beta"
 #endif
 
 /* Everything k-inj owns lives under ROOT. Overridable for the host test build. */
@@ -139,7 +139,9 @@ bool  kl_json_string(const char *json, const char *key, char *out, size_t len);
 void kl_kit_fakelib(const char *tid, char *out, size_t len);
 bool kl_kit_ready(const char *tid);     /* kit fakelib exists and is non-empty */
 bool kl_enabled(const char *tid);       /* enabled/<TID> flag present */
-bool kl_managed(const char *tid);       /* kit ready && enabled && a file switched on */
+bool kl_managed(const char *tid);       /* kit ready && enabled && a file switched on: the overlay */
+bool kl_kit_exists(const char *tid);    /* kits/<TID> exists, even with an empty fakelib */
+bool kl_switched_on(const char *tid);   /* enabled && a kit exists: the drive views */
 bool kl_file_off(const char *tid, const char *name);
 int  kl_set_file(const char *tid, const char *name, bool on);
 int  kl_files_off(const char *tid, char *list, size_t len);   /* count, names comma-separated */
@@ -155,7 +157,7 @@ bool kl_kit_locked(const char *tid);
 bool kl_kits_hold(int ms);   /* stop: take the kit lock for good, waiting at most ms for a kit operation */
 int  kl_kit_set_locked(const char *tid, bool locked);   /* 0 ok; -1 errno set */
 int  kl_set_enabled(const char *tid, bool on);
-int  kl_make_test_kit(const char *tid, char *msg, size_t len); /* new unlocked kit with ampr-emu-ng; 0 ok */
+int  kl_make_empty_kit(const char *tid, char *msg, size_t len); /* new unlocked kit, empty fakelib; 0 ok */
 
 /* ---- sha256.c ---- */
 int  kl_sha256_file(const char *path, char hex[65]);
