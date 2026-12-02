@@ -279,8 +279,8 @@ static const char *file_sha(const char *path, const struct stat *st) {
     return g_hash[slot].hex;
 }
 
-static const char *library_sha(const char *file);
-static bool update_for(const char *file, const char *kit_sha, char *label, size_t len);
+static const char *library_sha(const kl_part_t *p);
+static const kl_part_t *update_for(const char *file, const char *kit_path, const char *kit_sha, char *label, size_t len);
 
 /* The identity cached with a file's hash (file_sha first). */
 static const kl_ident_t *file_ident(const char *path) {
@@ -447,9 +447,11 @@ static void kit_json(buf_t *b, const char *tid, const kl_mount_t *m, int nm) {
             b_fmt(b, ",\"size\":%lld,\"on\":%s,\"sha256\":\"%s\",\"status\":\"%s\",\"original_kept\":%s",
                   (long long)st.st_size, kl_file_off(tid, e->d_name) ? "false" : "true", sha, status,
                   kl_kit_has_original(tid, e->d_name) ? "true" : "false");
-            if (update_for(e->d_name, sha, upd, sizeof(upd))) {
+            const kl_part_t *up = update_for(e->d_name, p, sha, upd, sizeof(upd));
+            if (up) {
                 b_put(b, ",\"update\":", 10);
                 b_str(b, upd);
+                b_fmt(b, ",\"update_part\":\"%s\"", up->id);
             }
             ident_json(b, file_ident(p));
             char op[PATH_MAX];
@@ -555,7 +557,7 @@ static void status_json(buf_t *b) {
     for (int i = 0; i < kl_nparts; i++) {
         const kl_part_t *p = &kl_parts[i];
         char lab[128] = "", bsha[65] = "";
-        const char *cur = library_sha(p->file);
+        const char *cur = library_sha(p);
         if (!kl_build_label(cur, lab, sizeof(lab))) {
             snprintf(lab, sizeof(lab), cur[0] ? "custom %.8s" : "missing", cur);
         }
@@ -565,7 +567,8 @@ static void status_json(buf_t *b) {
         b_str(b, lab);
         char lpath[PATH_MAX];
         struct stat lst;
-        snprintf(lpath, sizeof(lpath), "%s/%s", KL_PARTS, p->file);
+        kl_part_store(p, lpath, sizeof(lpath));
+        b_fmt(b, ",\"family\":%s", p->family ? "true" : "false");
         b_fmt(b, ",\"bundled\":%s,\"size\":%lld", kl_part_is_bundled(p, cur) ? "true" : "false",
               stat(lpath, &lst) == 0 ? (long long)lst.st_size : 0LL);
         ident_json(b, file_ident(lpath));
@@ -1079,10 +1082,12 @@ static void handle_upload(int fd, const char *q, const char *peer) {
 }
 
 static void handle_part_upload(int fd, const char *q, const char *peer) {
-    char file[NAME_MAX + 1] = "", label[96] = "", msg[160];
+    char file[NAME_MAX + 1] = "", id[32] = "", label[96] = "", msg[160];
     query_get(q, "file", file, sizeof(file));
+    query_get(q, "id", id, sizeof(id));
     query_get(q, "label", label, sizeof(label));
-    if (!kl_part_by_file(file)) {
+    const kl_part_t *part = kl_part_find(id, file);
+    if (!part) {
         respond_error(fd, 400, "not a library file");
         return;
     }
@@ -1090,7 +1095,7 @@ static void handle_part_upload(int fd, const char *q, const char *peer) {
         return;
     }
     kl_kits_lock();
-    int prc = kl_part_upload(file, KL_UPLOAD_TMP, label, msg, sizeof(msg));
+    int prc = kl_part_upload(part, KL_UPLOAD_TMP, label, msg, sizeof(msg));
     kl_kits_unlock();
     if (prc != 0) {
         unlink(KL_UPLOAD_TMP);
@@ -1106,12 +1111,11 @@ static void handle_part_upload(int fd, const char *q, const char *peer) {
     free(b.p);
 }
 
-/* Copies the library's current build of file into a kit (unlocked, game not running). */
-static int apply_part(const char *tid, const char *file, char *msg, size_t len) {
-    const kl_part_t *p = kl_part_by_file(file);
+/* Copies the library's current build of a part into a kit (unlocked, game not running). */
+static int apply_part(const char *tid, const kl_part_t *p, char *msg, size_t len) {
     char from[PATH_MAX], name[NAME_MAX + 1];
     if (!p || !kl_part_path(p, from, sizeof(from))) {
-        snprintf(msg, len, "no library build of %s", file);
+        snprintf(msg, len, "no such library build");
         return -1;
     }
     /* keep the kit's own spelling of the name */
@@ -1150,28 +1154,30 @@ static int apply_part(const char *tid, const char *file, char *msg, size_t len) 
     return 0;
 }
 
-/* The library's current sha256 of a part file ("" if missing). */
-static const char *library_sha(const char *file) {
+/* The library's current sha256 of a part ("" if missing). */
+static const char *library_sha(const kl_part_t *p) {
     char path[PATH_MAX];
     struct stat st;
-    snprintf(path, sizeof(path), "%s/%s", KL_PARTS, file);
+    kl_part_store(p, path, sizeof(path));
     return stat(path, &st) == 0 ? file_sha(path, &st) : "";
 }
 
-/* A kit file that is an older library build: the label of the current one, else NULL. */
-static bool update_for(const char *file, const char *kit_sha, char *label, size_t len) {
-    const kl_part_t *p = kl_part_by_file(file);
+/* A kit file that is an older build of its library part: that part (its current label in label),
+ * else NULL. The part is chosen by the build itself, so a LocusPocus build is never offered the
+ * PlayGo stub and the other way round. */
+static const kl_part_t *update_for(const char *file, const char *kit_path, const char *kit_sha, char *label, size_t len) {
+    const kl_part_t *p = kl_part_of_build(file, kit_path);
     if (!p || !kit_sha[0]) {
-        return false;
+        return NULL;
     }
-    const char *cur = library_sha(p->file);
+    const char *cur = library_sha(p);
     if (!cur[0] || !strcmp(cur, kit_sha) || !kl_build_known(kit_sha, p->file)) {
-        return false;
+        return NULL;
     }
     if (!kl_build_label(cur, label, len)) {
         snprintf(label, len, "build %.8s", cur);
     }
-    return true;
+    return p;
 }
 
 static bool put_sock(void *ctx, const void *p, size_t n) {
@@ -1251,6 +1257,83 @@ static void handle_backup(int fd, const char *q, const char *peer) {
     kl_backup_free(e, n);
     kl_log(one ? tid : NULL, "web (%s): backup %s (%llu bytes, %d entries)%s", peer, fname,
            (unsigned long long)size, n, ok ? "" : " ABORTED (connection closed)");
+}
+
+/* ---------- error reports (report.c) ---------- */
+
+/* GET /api/report_download?tid=<TID>: the newest finished report as a zip (what the tester saw,
+ * POST /api/report_saw, is in it as what-you-saw.txt). */
+static void handle_report_download(int fd, const char *q, const char *peer) {
+    char tid[TID_LEN + 2] = "", dir[PATH_MAX], fname[96];
+    query_get(q, "tid", tid, sizeof(tid));
+    if (!kl_is_tid(tid)) {
+        respond_error(fd, 400, "need tid=<TITLE ID>");
+        return;
+    }
+    if (!kl_report_latest(tid, dir, sizeof(dir))) {
+        respond_error(fd, 404, "no finished report for this title");
+        return;
+    }
+    snprintf(fname, sizeof(fname), "k-inj-report_%s_%s.zip", tid, strrchr(dir, '/') + 1);
+    kl_zent_t *e = NULL;
+    int n = 0;
+    uint64_t size = 0;
+    if (kl_zip_tree(dir, 0, NULL, NULL, &e, &n, &size) != 0) {
+        respond_error(fd, 500, strerror(errno));
+        return;
+    }
+    char head[512];
+    int hl = snprintf(head, sizeof(head),
+                      "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: %llu\r\n"
+                      "Content-Disposition: attachment; filename=\"%s\"\r\nCache-Control: no-store\r\n"
+                      "Connection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n",
+                      (unsigned long long)size, fname);
+    int sfd = fd;
+    bool ok = put_sock(&sfd, head, (size_t)hl) && kl_backup_stream(e, n, put_sock, &sfd) == 0;
+    kl_backup_free(e, n);
+    kl_log(tid, "web (%s): report downloaded: %s (%llu bytes)%s", peer, fname, (unsigned long long)size,
+           ok ? "" : " ABORTED (connection closed)");
+}
+
+/* POST /api/report_saw?tid=<TID>, body = what the tester saw (plain text, at most 2,000 characters):
+ * added to the newest report as what-you-saw.txt (masked like the rest). */
+static void handle_report_saw(int fd, const char *q, const char *peer) {
+    char tid[TID_LEN + 2] = "", dir[PATH_MAX], tmp[PATH_MAX], saw[PATH_MAX];
+    query_get(q, "tid", tid, sizeof(tid));
+    if (!kl_is_tid(tid) || !kl_report_latest(tid, dir, sizeof(dir))) {
+        respond_error(fd, kl_is_tid(tid) ? 404 : 400, kl_is_tid(tid) ? "no finished report for this title" : "need tid=<TITLE ID>");
+        return;
+    }
+    snprintf(tmp, sizeof(tmp), "%s/.what-you-saw.tmp", dir);
+    snprintf(saw, sizeof(saw), "%s/what-you-saw.txt", dir);
+    if (body_to_file_max(fd, tmp, 2000) < 0) {
+        unlink(tmp);
+        return;
+    }
+    kl_mask_t m;
+    kl_mask_init(&m);
+    if (kl_mask_apply_file(&m, tmp) != 0 || rename(tmp, saw) != 0) {
+        unlink(tmp);
+        respond_error(fd, 500, strerror(errno));
+        return;
+    }
+    kl_log(tid, "web (%s): what the tester saw was added to the report", peer);
+    respond_json(fd, 200, "{\"ok\":true}");
+}
+
+/* POST /api/report_arm|report_cancel?tid=<TID> */
+static void handle_report_post(int fd, const char *path, const char *q, const char *peer) {
+    char tid[TID_LEN + 2] = "", msg[256], js[400];
+    query_get(q, "tid", tid, sizeof(tid));
+    bool arm = !strcmp(path, "/api/report_arm");
+    int rc = arm ? kl_report_arm(tid, msg, sizeof(msg)) : kl_report_cancel(tid, msg, sizeof(msg));
+    if (rc != 0) {
+        respond_error(fd, 409, msg);
+        return;
+    }
+    kl_log(tid, "web (%s): report %s", peer, arm ? "armed" : "cancelled");
+    snprintf(js, sizeof(js), "{\"ok\":true}");
+    respond_json(fd, 200, js);
 }
 
 static void handle_restore(int fd, const char *peer) {
@@ -1348,9 +1431,10 @@ static void handle_post_locked(int fd, const char *path, const char *q, const ch
         return;
     }
     if (!strcmp(path, "/api/part_reset")) {
-        char file[NAME_MAX + 1] = "", msg[160];
+        char file[NAME_MAX + 1] = "", id[32] = "", msg[160];
         query_get(q, "file", file, sizeof(file));
-        if (kl_part_reset(file, msg, sizeof(msg)) != 0) {
+        query_get(q, "id", id, sizeof(id));
+        if (kl_part_reset(kl_part_find(id, file), msg, sizeof(msg)) != 0) {
             respond_error(fd, 409, msg);
             return;
         }
@@ -1359,9 +1443,10 @@ static void handle_post_locked(int fd, const char *path, const char *q, const ch
         return;
     }
     if (!strcmp(path, "/api/part_apply")) {
-        char file[NAME_MAX + 1] = "", msg[160];
+        char file[NAME_MAX + 1] = "", id[32] = "", msg[160];
         query_get(q, "file", file, sizeof(file));
-        if (apply_part(tid, file, msg, sizeof(msg)) != 0) {
+        query_get(q, "id", id, sizeof(id));
+        if (apply_part(tid, kl_part_find(id, file), msg, sizeof(msg)) != 0) {
             respond_error(fd, 409, msg);
             return;
         }
@@ -1371,9 +1456,10 @@ static void handle_post_locked(int fd, const char *path, const char *q, const ch
     }
     if (!strcmp(path, "/api/part_apply_all")) {
         /* every kit holding an older library build of file: unlocked ones are updated */
-        char file[NAME_MAX + 1] = "", msg[160], done[512] = "", skipped[512] = "";
+        char file[NAME_MAX + 1] = "", id[32] = "", msg[160], done[512] = "", skipped[512] = "";
         query_get(q, "file", file, sizeof(file));
-        const kl_part_t *p = kl_part_by_file(file);
+        query_get(q, "id", id, sizeof(id));
+        const kl_part_t *p = kl_part_find(id, file);
         if (!p) {
             respond_error(fd, 400, "not a library file");
             return;
@@ -1395,11 +1481,11 @@ static void handle_post_locked(int fd, const char *path, const char *q, const ch
                 closedir(d);
             }
             struct stat st;
-            if (!f[0] || stat(f, &st) != 0 || !update_for(p->file, file_sha(f, &st), upd, sizeof(upd))) {
-                continue;
+            if (!f[0] || stat(f, &st) != 0 || update_for(p->file, f, file_sha(f, &st), upd, sizeof(upd)) != p) {
+                continue;   /* not an older build of THIS part */
             }
             char *list = kl_kit_locked(kits[i].tid) ? skipped : done;
-            if (list == done && apply_part(kits[i].tid, p->file, msg, sizeof(msg)) != 0) {
+            if (list == done && apply_part(kits[i].tid, p, msg, sizeof(msg)) != 0) {
                 list = skipped;
             }
             size_t u = strlen(list);
@@ -1730,6 +1816,26 @@ static void handle(int fd, const char *peer) {
             handle_run_file(fd, q);
         } else if (!strcmp(path, "/api/log")) {
             handle_log(fd, q);
+        } else if (!strcmp(path, "/api/report")) {
+            char tid[16] = "";
+            query_get(q, "tid", tid, sizeof(tid));
+            char *js = kl_is_tid(tid) ? kl_report_status_json(tid) : NULL;
+            if (js) {
+                respond_json(fd, 200, js);
+            } else {
+                respond_error(fd, kl_is_tid(tid) ? 500 : 400, kl_is_tid(tid) ? "out of memory" : "need tid=<TITLE ID>");
+            }
+            free(js);
+        } else if (!strcmp(path, "/api/reports")) {
+            char *js = kl_reports_json();
+            if (js) {
+                respond_json(fd, 200, js);
+            } else {
+                respond_error(fd, 500, "out of memory");
+            }
+            free(js);
+        } else if (!strcmp(path, "/api/report_download")) {
+            handle_report_download(fd, q, peer);
         } else if (!strncmp(path, "/icon/", 6)) {
             handle_icon(fd, path + 6);
         } else if (!strcmp(path, "/favicon.ico")) {
@@ -1747,6 +1853,15 @@ static void handle(int fd, const char *peer) {
             kl_log(NULL, "web (%s): stop asked from the control page", peer);
             respond_json(fd, 200, "{\"ok\":true}");
             snprintf(g_stop_by, sizeof(g_stop_by), "%s", peer);
+        } else if (!strcmp(path, "/api/report_arm") || !strcmp(path, "/api/report_cancel")) {
+            /* not under the kits lock: a report only reads kits, later, on its own thread */
+            handle_report_post(fd, path, q, peer);
+        } else if (!strcmp(path, "/api/report_saw")) {
+            char cl[24];
+            g_body = end + 4;
+            g_body_have = n - (size_t)(end + 4 - req);
+            g_body_len = header_get(hdrs, "Content-Length", cl, sizeof(cl)) ? strtoll(cl, NULL, 10) : -1;
+            handle_report_saw(fd, q, peer);
         } else if (!strcmp(path, "/api/restore")) {
             char cl[24];
             g_body = end + 4;

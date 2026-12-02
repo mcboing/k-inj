@@ -1,4 +1,4 @@
-# k-inj 1.0.2-alpha
+# k-inj 1.1.0-alpha
 
 k-inj is a background payload for a jailbroken PS5. When a game launches, it lays a **kit** (that game's replacement system libraries) over the system library folder the game loads from, so the game gets those files instead of the console's copies; everything else in the folder stays as it was. When the game closes, the kit is taken away again. The installed game and the console's files are never changed. A control page in your browser lets you build kits, switch single files on and off, see what the game actually loaded, and measure what a kit costs.
 
@@ -26,7 +26,6 @@ Once a game's kit is settled, keep it locked (new kits start locked) and the gam
 - A jailbroken PS5 that can load payloads (elfldr on port 9021, or a payload manager) and install and run fake packages.
 - An FTP server, for putting backport folders on the console and fetching the log.
 - The game installed as a fake package. Its backport folder, if it has one, in `backports/<TID>` (`<TID>` is the game's title ID, such as `PPSA01474`) under `/data/homebrew`, `/data/etaHEN/games`, or a drive's `homebrew` folder. If the package carries its own `fakelib`, no backport folder is needed.
-- Optional: klogsrv, for automatic marks in Measure.
 - **Not** another fakelib mounter at the same time (Kraken Mount, BackPork, ShadowMount). Two tools mounting over the same folder clash, so k-inj refuses to start while one runs, or while another tool's libraries are mounted on a game, and its notification names what it found.
 
 ### Firmware
@@ -56,7 +55,8 @@ If something goes wrong, open **Log** at the bottom of the page, or fetch `/data
 ## The control page
 
 - **Kits:** one row per kit, with an on/off switch and tags such as *Running*, *Locked*/*Unlocked*, *Not installed* and *Game updated since the kit was made*. The arrow opens the kit's files and actions.
-- **Library:** the libraries k-inj bundles for kits: ampr-emu-ng, the PlayGo stub and the DLC emulator. Upload a newer build to update one; kits with another build then offer **Update to library build**, and **Apply to kits** updates every unlocked kit at once.
+- **Error report:** records one launch of a game from start to finish, for you to download and send (below).
+- **Library:** the libraries k-inj bundles for kits: ampr-emu-ng, the PlayGo stub, the DLC emulator and LocusPocus (a PlayGo emulator for Unreal dumps). Upload a newer build to update one; kits with another build of it then offer **Update to library build**, and **Apply to kits** updates every unlocked kit at once. The PlayGo stub and LocusPocus are both `libScePlayGo.sprx` but separate entries: a kit holding one is only ever offered updates of that one.
 - **Measure:** recorded game launches for comparisons (below).
 - **Games without a kit:** installed PS5 games with no kit yet, each with **Build kit** and **Test kit**.
 - **Log:** the end of `k-inj.log`, following new lines.
@@ -86,7 +86,7 @@ k-inj shows a console notification for each of these, once per event, and nothin
 **Build kit** (a game without a kit) and **Rebuild from game** (an unlocked kit) take:
 
 1. **The game's libraries:** from the game's backport folder if it has one (its `fakelib2` if present, else its `fakelib`), otherwise from the installed game's own `fakelib`. `libkernel.sprx` never goes in.
-2. **The PlayGo stub**, when the game uses PlayGo and ships no stub.
+2. **The PlayGo stub**, when the game uses PlayGo and ships no stub. (LocusPocus is never added by a build: for an Unreal dump that crashes on empty `pakchunk` files, add it yourself with **Add from k-inj → LocusPocus**.)
 3. **The DLC emulator**, when the game has a `dlc_emu.ini`.
 
 Every file is copied and checked byte for byte. The new kit is locked, and stays off until you switch the game on. Files are kept as the game ships them; when an emulator in the kit is older than the library's, the page offers **Update to library build**. The kit's details say which source it was built from.
@@ -102,7 +102,7 @@ The kit it replaces is kept as `<TID>.prev`.
 
 ### Test kits
 
-**Test kit** makes a new, unlocked kit holding k-inj's bundled ampr-emu-ng, for a game without a kit. Build on it with **Add from k-inj** (PlayGo stub, DLC emulator), **Add a file** and **Replace**.
+**Test kit** makes a new, unlocked kit holding k-inj's bundled ampr-emu-ng, for a game without a kit. Build on it with **Add from k-inj** (PlayGo stub, LocusPocus, DLC emulator), **Add a file** and **Replace**.
 
 ### Locking
 
@@ -152,12 +152,29 @@ Records a game from launch until it closes, so a run with a kit can be compared 
 
 1. Turn on **Record game launches**.
 2. Launch the game. Only launches after switching it on are recorded; a game already running is left out. The page shows it live, and whether a kit is mounted (**Kit**) or not (**Native**).
-3. Play the same steps each run. With klogsrv loaded, **On screen** and **Save loaded: <save>** are marked automatically; press **Mark** for anything else.
+3. Play the same steps each run. **On screen** and **Save loaded: <save>** are marked automatically (k-inj reads the kernel log itself; klogsrv is not needed); press **Mark** for anything else.
 4. Close the game, then tick two runs to compare them. The first one ticked is the baseline (**A**). You get a chart over time, each stretch between marks, and totals. Each run can also be downloaded as a CSV.
 
 Twice a second it records the game's CPU time, reads, major page faults, memory and thread count, and the whole console's CPU share. For a fair comparison, use the same save and steps, alternate the runs (off, on, off, on), and compare more than one pair. A few percent either way is noise. Frame rate and GPU load are not measured, and neither are single threads: 13.20 doesn't let a payload list a game's threads.
 
 A run stops recording after 2 hours (the game keeps running). Runs are kept under 50 MB altogether, about 600 KB per hour of play; the oldest go first. **Delete all runs** under Storage clears them.
+
+## Error reports
+
+When a game doesn't work, an error report records one launch of it, start to finish, in one zip a tester can send. Every report captures the same things, so reports from different people and k-inj versions can be compared.
+
+1. Press **Error report…** next to the game: in its kit's details, or under **Games without a kit**. The dialog lists what the report captures. Press **Arm report**. The button then reads **Report armed · Cancel**.
+2. Launch the game and try to reach the problem. If it errors or hangs, leave it there for about a minute.
+3. Close the game. The report is finished when the game process is gone (closed, crashed or killed), not before.
+4. Press **Download** (in the **Error report** card, or **Download report** next to the game). A short **What did you see?** box asks what happened on screen and the exact message; it is optional and goes into the zip as `what-you-saw.txt`.
+
+A report never changes how the game launches. Launching another game first doesn't use it up. If k-inj is stopped or the console restarts before the game ends, the next k-inj start finishes the report and marks it incomplete.
+
+**What it captures:** a one-line verdict (for example *Reached the game*, *Stuck at a menu*, *Crashed at 3.6 s*, *Stuck at splash*, *Closed early*) with how the run ended, the crash reason and hints; k-inj's own log lines for the run; the kit (each file on or off, size, SHA-256, identity, and whether the game loaded it); the game's version details, where it was found and what its eboot imports; file names and sizes in the game folder (no contents; the Unreal `Paks` folder in full, empty files flagged); the modules it loaded; CPU, memory, threads and wait state over time; every save read and write; the system log from arming to exit; firmware, payloads running and free space; and earlier reports for the same game.
+
+**What it leaves out:** IP addresses, e-mail addresses and console account IDs are removed from every file (`IP-1`, `EMAIL`, `USER`). No save contents and no game or library files go in. The zip holds plain text files, so a tester can open it before sending it.
+
+Limits: 8 MB of system log per report (after that only k-inj lines, crash blocks, save lines and markers are kept), 5,000 entries in the folder listing, 10 MB per report. The last 3 reports per game are kept, 100 MB in all.
 
 ## Safety
 
@@ -192,11 +209,14 @@ A run stops recording after 2 hours (the game keeps running). Runs are kept unde
   active/<TID>/            built at launch when files are switched off: the files in use
   build/<TID>              a build queued for the next launch
   build/<TID>.ready/       a kit built while the game ran, moved in when it closes
-  parts/                   the library (bundled builds and your uploads)
+  parts/                   the library (bundled builds and your uploads; LocusPocus in parts/locuspocus/)
   loaded/<TID>.json        what the game loaded on its last run
   loaded/<TID>.imports     the game's imports, saved at each launch
   syslib/<file>            the functions the console's own copy of a library provides
   measure/                 recorded runs (kept under 50 MB, oldest deleted first)
+  reports/ARMED            the game an error report is armed for
+  reports/<TID>/partial/   the report being recorded
+  reports/<TID>/<stamp>/   finished reports (3 per game, 100 MB in all)
 ```
 
 The page does everything; the files are there for FTP access and for when the page is off. To turn a game on or off without the page, create or delete `enabled/<TID>` (an empty file).
@@ -224,6 +244,11 @@ The page does everything; the files are there for FTP access and for when the pa
 | `adopted ...: overlay on ..., pid=N` | a restarted k-inj took over a running game's kit |
 | `adopted ...: the game no longer runs in it` / `tidy ...: removed` | leftovers of an earlier stop, cleaned up |
 | `web: accept failed ...; reopening port` | the network dropped (after rest mode, say); the page came back by itself |
+| `launch requested` / `on screen at N s` | a game launch, kit or no kit, and when it reached the screen |
+| `save read at ...` / `save written at ... (first write after the title screen)` | the game read its saves; then saved again past the title screen (a sign it got into the game) |
+| `run ended at N s: <how>; ...` | how the run ended (crashed, closed by the user, killed by the system, quit by itself), with screen and save summary |
+| `report armed` / `report finished: <verdict>` | an error report was armed, then finished |
+| `kernel log: lines were lost ...` | more than the kernel's log buffer was written at once; a few lines are missing |
 
 ## Building from source
 
@@ -238,14 +263,16 @@ make test PS5_HOST=<console IP>   # build and send it to elfldr on the console
 
 `test/host` builds the control page and kit handling for a PC against a fake console tree (`fixture.py`), with AddressSanitizer and ThreadSanitizer variants.
 
+LocusPocus is built separately (`make -C parts/locuspocus`, `make -C parts/locuspocus test`); copy `parts/locuspocus/out/libScePlayGo.sprx` to `vendor/locuspocus/` with its SHA256SUMS line to bundle a new build.
+
 ## Thanks
 
 Thank you to:
 
 - **quer3q**, for Kraken Mount, the launch design k-inj's mounting is ported from (when and how the kit goes over the game's library folder, the mount settings and timings, the cleanup when the game exits, and the rules for building a kit from a game), and for ampr-emu-ng, the Ampr emulator k-inj bundles.
-- **drakmor**, for ShadowMountPlus, where that overlay and game-lifecycle approach began; for ampr_emu, the original Ampr emulator that ampr-emu-ng grew from; and for pgo_stub and dlc_emu, the PlayGo stub and DLC emulator k-inj bundles.
+- **drakmor**, for ShadowMountPlus, where that overlay and game-lifecycle approach began; for ampr_emu, the original Ampr emulator that ampr-emu-ng grew from; and for pgo_stub and dlc_emu, the PlayGo stub and DLC emulator k-inj bundles. pgo_stub was also the reference for the file layout of LocusPocus (no code was taken from it).
 - **BestPig**, for BackPork, the skeleton k-inj started from: watching for game launches, finding the game's process, and console notifications.
-- **John Törnblom** and **ps5-payload-dev**, for ps5-payload-sdk, the toolchain and libraries k-inj is built with.
+- **John Törnblom** and **ps5-payload-dev**, for ps5-payload-sdk, the toolchain and libraries k-inj is built with, and the headers and NID tool LocusPocus is built with.
 - **The shadPS4 project**, whose PlayGo code the PlayGo stub is based on.
 
 Their licences and source links are in `NOTICE`.

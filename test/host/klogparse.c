@@ -1,8 +1,16 @@
-/* Feeds a klog file through measure.c's klog_line() and prints the marks it would place. */
+/* Feeds a klog file through measure.c's klog_line() and prints the marks it would place.
+ * Build from the repository root, with the host stubs (as the host Makefile's flags):
+ *   clang-18 -std=gnu11 -DKL_HOST_MSGBUF -DMNAMELEN=1024 -DMFSNAMELEN=16 -DTEST_ROOT='"/tmp/kinj-host"'
+ *     -DKL_ROOT='"/tmp/kinj-host/data/k-inj"' -DKL_APPMETA='"/tmp/kinj-host/user/appmeta"'
+ *     -DKL_USER_APP='"/tmp/kinj-host/user/app"' -DKL_PREFIX='"/tmp/kinj-host"' -Itest/host/fakeinc -Isrc
+ *     -o klogparse test/host/klogparse.c test/host/stubs.c src/klogbuf.c src/storage.c src/sha256.c -lpthread */
 
 #include "../../src/measure.c"
 bool kl_title_of(pid_t pid, char tid[TID_LEN + 1]) { (void)pid; (void)tid; return false; }
 void kl_kit_fakelib(const char *tid, char *out, size_t len) { snprintf(out, len, "/k/%s", tid); }
+bool kl_file_off(const char *tid, const char *name) { (void)tid; (void)name; return false; }
+int kl_files_off(const char *tid, char *list, size_t len) { (void)tid; if (len) list[0] = 0; return 0; }
+bool kl_is_kit_overlay(const kl_mount_t *m, const char *tid) { (void)m; (void)tid; return false; }
 int main(int argc, char **argv) {
     FILE *f = fopen(argv[1], "r");
     char line[4096];

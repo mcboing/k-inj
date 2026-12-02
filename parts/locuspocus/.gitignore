@@ -1,0 +1,3 @@
+out/
+test/host/lp-host
+test/host/lp-asan

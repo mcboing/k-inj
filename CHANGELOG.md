@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.0-alpha
+
+**Error reports**
+- **Error report…** next to a game (in its kit's details, or under *Games without a kit*) records that game's next launch, start to finish, in one zip to download and send. It is armed before the launch and finished only when the game process is gone; it never changes how the game launches.
+- Every report has the same parts: a one-line verdict (*Reached the game*, *Stuck at a menu*, *Stuck at splash*, *Stopped loading*, *Can't be suspended*, *Crashed at N s*, *Closed early*, *Incomplete*) with how the run ended, the crash reason and hints; k-inj's log lines for the run; the kit (on/off, size, SHA-256, identity, loaded or not); game version details and imports; file names and sizes in the game folder; modules loaded (from 1 s on); CPU, memory, threads and wait state; save activity; the system log from arming to exit; firmware, payloads and free space; and earlier reports for the game.
+- IP addresses, e-mail addresses and console account IDs are masked in every file. No save contents and no game or library files go in.
+- **What did you see?** at download adds the tester's own words to the zip.
+- If k-inj stops or the console restarts mid-run, the next start finishes the report as incomplete.
+- New API: `/api/reports`, `/api/report`, `/api/report_arm`, `/api/report_cancel`, `/api/report_saw`, `/api/report_download`.
+
+**Every launch is logged, kit or no kit**
+- `k-inj.log` now records each game launch: launch request, on screen, saves read, the first save after the title screen, and one closing line with how the run ended (crashed, closed by the user, killed by the system, quit by itself). Before, a launch with nothing mounted left no trace.
+
+**Kernel log without klogsrv**
+- k-inj reads the kernel's own log buffer instead of connecting to klogsrv. Measure's automatic marks (*On screen*, *Save loaded*) no longer stop when klogsrv stalls, which can happen for every client at once. It reads once a second, or four times a second while Measure or a report records.
+
+**LocusPocus**
+- New bundled library: LocusPocus 0.1.0, a PlayGo emulator for Unreal Engine dumps whose `pakchunk` placeholders are empty (the game otherwise crashes right after the splash screen). It answers PlayGo from the game's own pak files. Source in `parts/locuspocus` (GPL-3.0-or-later).
+- It has its own Library entry and is never added to a kit by itself: use **Add from k-inj → LocusPocus**. The Library now keeps two builds of the same file apart: a kit holding LocusPocus is offered LocusPocus updates, never the PlayGo stub, and the other way round.
+
 ## 1.0.2-alpha
 
 **Power button on the control page**

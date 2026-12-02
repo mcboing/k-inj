@@ -4,6 +4,12 @@
  *   pgo_stub 0.6        libScePlayGo.sprx                            GPL-3.0
  *   dlc_emu 0.3         libSceAppContent.sprx, libSceNpEntitlementAccess.sprx,
  *                       libSceGameUpdate.sprx                        GPL-3.0
+ *   LocusPocus 0.1.0    libScePlayGo.sprx (PlayGo for Unreal dumps)  GPL-3.0-or-later, built from
+ *                       parts/locuspocus in this repository
+ *
+ * A part with a family (LocusPocus) is a second build of a file another part already provides. It
+ * is kept apart (KL_PARTS/<id>/<file>), never added to a kit automatically, and a kit file belongs
+ * to it when the build's embedded name says so: its updates come from it, not from the main part.
  *
  * The released binaries, byte for byte (vendor/<part>/SHA256SUMS); sources are listed in NOTICE.
  * KL_PARTS is a library the user can update (upload a newer build, reset to the bundled one).
@@ -39,13 +45,15 @@ BLOB(kl_part_pgo, "vendor/pgo_stub/libScePlayGo.sprx")
 BLOB(kl_part_dlc_ac, "vendor/dlc_emu/libSceAppContent.sprx")
 BLOB(kl_part_dlc_np, "vendor/dlc_emu/libSceNpEntitlementAccess.sprx")
 BLOB(kl_part_dlc_gu, "vendor/dlc_emu/libSceGameUpdate.sprx")
+BLOB(kl_part_lp, "vendor/locuspocus/libScePlayGo.sprx")
 
 const kl_part_t kl_parts[] = {
-    {"ampr", "ampr-emu-ng 0.5.1", "libSceAmpr.sprx", kl_part_ampr, kl_part_ampr_end},
-    {"playgo", "PlayGo stub 0.6", "libScePlayGo.sprx", kl_part_pgo, kl_part_pgo_end},
-    {"dlc", "DLC emulator 0.3", "libSceAppContent.sprx", kl_part_dlc_ac, kl_part_dlc_ac_end},
-    {"dlc", "DLC emulator 0.3", "libSceNpEntitlementAccess.sprx", kl_part_dlc_np, kl_part_dlc_np_end},
-    {"dlc", "DLC emulator 0.3", "libSceGameUpdate.sprx", kl_part_dlc_gu, kl_part_dlc_gu_end},
+    {"ampr", "ampr-emu-ng 0.5.1", "libSceAmpr.sprx", kl_part_ampr, kl_part_ampr_end, NULL},
+    {"playgo", "PlayGo stub 0.6", "libScePlayGo.sprx", kl_part_pgo, kl_part_pgo_end, NULL},
+    {"dlc", "DLC emulator 0.3", "libSceAppContent.sprx", kl_part_dlc_ac, kl_part_dlc_ac_end, NULL},
+    {"dlc", "DLC emulator 0.3", "libSceNpEntitlementAccess.sprx", kl_part_dlc_np, kl_part_dlc_np_end, NULL},
+    {"dlc", "DLC emulator 0.3", "libSceGameUpdate.sprx", kl_part_dlc_gu, kl_part_dlc_gu_end, NULL},
+    {"locuspocus", "LocusPocus 0.1.0", "libScePlayGo.sprx", kl_part_lp, kl_part_lp_end, "LocusPocus"},
 };
 const int kl_nparts = (int)(sizeof(kl_parts) / sizeof(kl_parts[0]));
 
@@ -271,6 +279,21 @@ bool kl_part_is_bundled(const kl_part_t *p, const char *sha) {
     return i >= 0 && i < kl_nparts && i < 16 && g_bundled_sha[i][0] && !strcmp(g_bundled_sha[i], sha);
 }
 
+/* The name a part's mark and storage go by: "<file>", or "<id>/<file>" for a family build. */
+static void slot_of(const kl_part_t *p, char *out, size_t len) {
+    if (p->family) {
+        snprintf(out, len, "%s/%s", p->id, p->file);
+    } else {
+        snprintf(out, len, "%s", p->file);
+    }
+}
+
+void kl_part_store(const kl_part_t *p, char *out, size_t len) {
+    char slot[NAME_MAX * 2];
+    slot_of(p, slot, sizeof(slot));
+    snprintf(out, len, "%s/%s", KL_PARTS, slot);
+}
+
 static void read_bundled_mark(const char *file, char sha[65]) {
     sha[0] = '\0';
     FILE *f = fopen(BUNDLED, "r");
@@ -293,18 +316,48 @@ static void write_bundled_marks(char shas[][65]) {
         return;
     }
     for (int i = 0; i < kl_nparts; i++) {
-        fprintf(f, "%s %s\n", kl_parts[i].file, shas[i]);
+        char slot[NAME_MAX * 2];
+        slot_of(&kl_parts[i], slot, sizeof(slot));
+        fprintf(f, "%s %s\n", slot, shas[i]);
     }
     fclose(f);
 }
 
+/* The main library build of file (not a family build). */
 const kl_part_t *kl_part_by_file(const char *file) {
     for (int i = 0; i < kl_nparts; i++) {
-        if (!strcasecmp(kl_parts[i].file, file)) {
+        if (!kl_parts[i].family && !strcasecmp(kl_parts[i].file, file)) {
             return &kl_parts[i];
         }
     }
     return NULL;
+}
+
+const kl_part_t *kl_part_find(const char *id, const char *file) {
+    if (!id || !id[0]) {
+        return kl_part_by_file(file);
+    }
+    for (int i = 0; i < kl_nparts; i++) {
+        if (!strcmp(kl_parts[i].id, id) && !strcasecmp(kl_parts[i].file, file)) {
+            return &kl_parts[i];
+        }
+    }
+    return NULL;
+}
+
+/* A kit file's build belongs to the family part its embedded name names, else to the main part. */
+const kl_part_t *kl_part_of_build(const char *file, const char *path) {
+    if (path) {
+        kl_ident_t id;
+        kl_ident_file(path, &id);   /* LocusPocus names itself in its build path and embedded text */
+        for (int i = 0; id.ok && i < kl_nparts; i++) {
+            if (kl_parts[i].family && !strcasecmp(kl_parts[i].file, file) &&
+                (strstr(id.build, kl_parts[i].family) || strstr(id.embedded, kl_parts[i].family))) {
+                return &kl_parts[i];
+            }
+        }
+    }
+    return kl_part_by_file(file);
 }
 
 void kl_parts_sync(void) {
@@ -314,8 +367,14 @@ void kl_parts_sync(void) {
     for (int i = 0; i < kl_nparts && i < 16; i++) {
         const kl_part_t *p = &kl_parts[i];
         size_t n = (size_t)(p->end - p->data);
-        char path[PATH_MAX], cur[65] = "", was[65];
-        snprintf(path, sizeof(path), "%s/%s", KL_PARTS, p->file);
+        char path[PATH_MAX], cur[65] = "", was[65], slot[NAME_MAX * 2];
+        kl_part_store(p, path, sizeof(path));
+        slot_of(p, slot, sizeof(slot));
+        if (p->family) {
+            char dir[PATH_MAX];
+            snprintf(dir, sizeof(dir), "%s/%s", KL_PARTS, p->id);
+            kl_mkdirs(dir, 0777);
+        }
         sha_of(p->data, n, marks[i]);
         remember_build(marks[i], p->file, p->label);   /* every bundled build is a known library build */
         /* names earlier k-inj builds gave their bundled files are corrected; a name you chose is kept */
@@ -330,7 +389,7 @@ void kl_parts_sync(void) {
             }
         }
         snprintf(g_bundled_sha[i], 65, "%s", marks[i]);
-        read_bundled_mark(p->file, was);
+        read_bundled_mark(slot, was);
         if (!kl_exists(path)) {
             if (kl_write_blob(path, p->data, n) == 0) {
                 wrote++;
@@ -363,10 +422,9 @@ void kl_parts_sync(void) {
 }
 
 /* Puts an uploaded build into the library. label may be empty: found inside, else "custom <sha8>". */
-int kl_part_upload(const char *file, const char *tmp, const char *label, char *msg, size_t len) {
-    const kl_part_t *p = kl_part_by_file(file);
+int kl_part_upload(const kl_part_t *p, const char *tmp, const char *label, char *msg, size_t len) {
     if (!p) {
-        snprintf(msg, len, "%s is not a library file", file);
+        snprintf(msg, len, "not a library file");
         return -1;
     }
     char sha[65] = "", lab[128] = "", path[PATH_MAX];
@@ -378,7 +436,7 @@ int kl_part_upload(const char *file, const char *tmp, const char *label, char *m
             snprintf(lab, sizeof(lab), "custom %.8s", sha);
         }
     }
-    snprintf(path, sizeof(path), "%s/%s", KL_PARTS, p->file);
+    kl_part_store(p, path, sizeof(path));
     if (rename(tmp, path) != 0) {
         snprintf(msg, len, "cannot place it (errno %d)", errno);
         return -1;
@@ -390,14 +448,13 @@ int kl_part_upload(const char *file, const char *tmp, const char *label, char *m
     return 0;
 }
 
-int kl_part_reset(const char *file, char *msg, size_t len) {
-    const kl_part_t *p = kl_part_by_file(file);
+int kl_part_reset(const kl_part_t *p, char *msg, size_t len) {
     char path[PATH_MAX];
     if (!p) {
-        snprintf(msg, len, "%s is not a library file", file);
+        snprintf(msg, len, "not a library file");
         return -1;
     }
-    snprintf(path, sizeof(path), "%s/%s", KL_PARTS, p->file);
+    kl_part_store(p, path, sizeof(path));
     if (kl_write_blob(path, p->data, (size_t)(p->end - p->data)) != 0) {
         snprintf(msg, len, "cannot write it (errno %d)", errno);
         return -1;
@@ -409,11 +466,14 @@ int kl_part_reset(const char *file, char *msg, size_t len) {
 
 /* Path of a part on the console, writing the bundled copy first if it is missing. */
 bool kl_part_path(const kl_part_t *p, char *out, size_t len) {
-    snprintf(out, len, "%s/%s", KL_PARTS, p->file);
+    kl_part_store(p, out, len);
     if (kl_is_file(out)) {
         return true;
     }
-    kl_mkdirs(KL_PARTS, 0777);
+    char dir[PATH_MAX];
+    snprintf(dir, sizeof(dir), "%s", out);
+    *strrchr(dir, '/') = '\0';
+    kl_mkdirs(dir, 0777);
     return kl_write_blob(out, p->data, (size_t)(p->end - p->data)) == 0;
 }
 

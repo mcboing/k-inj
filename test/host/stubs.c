@@ -226,3 +226,29 @@ bool kl_content_version(const char *tid, char *out, size_t len) {
 int kl_active_sessions(void) {
     return kl_exists(TEST_ROOT "/mounts.txt") ? 1 : 0;
 }
+
+/* klogbuf.c on the host: the "kernel buffer" is a file the test writes ($ROOT/msgbuf). */
+int kl_msgbuf_read(char *buf, size_t *len) {
+    FILE *f = fopen(TEST_ROOT "/msgbuf", "r");
+    if (!f) {
+        *len = 0;
+        return -1;
+    }
+    size_t n = fread(buf, 1, *len, f);
+    fclose(f);
+    *len = n;
+    return 0;
+}
+
+/* A running game on the host: $ROOT/proc/running holds "<TID> <pid>" while it "runs". */
+pid_t kl_find_title_pid(const char *tid) {
+    FILE *f = fopen(TEST_ROOT "/proc/running", "r");
+    if (!f) {
+        return -1;
+    }
+    char t[16] = "";
+    int pid = -1;
+    int got = fscanf(f, "%15s %d", t, &pid);
+    fclose(f);
+    return got == 2 && !strcmp(t, tid) ? pid : -1;
+}

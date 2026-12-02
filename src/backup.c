@@ -217,6 +217,47 @@ static void cat(char **buf, size_t *n, size_t *cap, const char *s) {
     *n += l;
 }
 
+/* crc and sizes, then offsets; hands the entries to the caller. */
+static int finalize(list_t *l, kl_zent_t **out, int *count, uint64_t *size) {
+    /* crc and sizes, then offsets */
+    uint64_t off = 0, cd = 0;
+    unsigned char *buf = malloc(65536);
+    for (int i = 0; i < l->n; i++) {
+        kl_zent_t *z = &l->e[i];
+        if (z->data) {
+            z->crc = crc_upd(0, (const unsigned char *)z->data, z->len);
+        } else {
+            int fd = open(z->path, O_RDONLY);
+            uint32_t c = 0;
+            size_t got = 0;
+            ssize_t r;
+            while (fd >= 0 && buf && (r = read(fd, buf, 65536)) > 0) {
+                c = crc_upd(c, buf, (size_t)r);
+                got += (size_t)r;
+            }
+            if (fd >= 0) {
+                close(fd);
+            }
+            z->crc = c;
+            z->len = got;   /* what will be sent */
+        }
+        z->off = (uint32_t)off;
+        size_t nl = strlen(z->name);
+        off += 30 + nl + z->len;
+        cd += 46 + nl;
+    }
+    free(buf);
+    *out = l->e;
+    *count = l->n;
+    *size = off + cd + 22;
+    if (*size >= 0xFFFFFFFFull) {
+        kl_backup_free(l->e, l->n);
+        errno = EFBIG;
+        return -1;
+    }
+    return 0;
+}
+
 int kl_backup_build(const char *tid, const char *(*namefn)(const char *), kl_zent_t **out, int *count, uint64_t *size) {
     crc_init();
     list_t l = {0};
@@ -319,43 +360,7 @@ int kl_backup_build(const char *tid, const char *(*namefn)(const char *), kl_zen
     memmove(&l.e[1], &l.e[0], (size_t)(l.n - 1) * sizeof(kl_zent_t));
     l.e[0] = last;
 
-    /* crc and sizes, then offsets */
-    uint64_t off = 0, cd = 0;
-    unsigned char *buf = malloc(65536);
-    for (int i = 0; i < l.n; i++) {
-        kl_zent_t *z = &l.e[i];
-        if (z->data) {
-            z->crc = crc_upd(0, (const unsigned char *)z->data, z->len);
-        } else {
-            int fd = open(z->path, O_RDONLY);
-            uint32_t c = 0;
-            size_t got = 0;
-            ssize_t r;
-            while (fd >= 0 && buf && (r = read(fd, buf, 65536)) > 0) {
-                c = crc_upd(c, buf, (size_t)r);
-                got += (size_t)r;
-            }
-            if (fd >= 0) {
-                close(fd);
-            }
-            z->crc = c;
-            z->len = got;   /* what will be sent */
-        }
-        z->off = (uint32_t)off;
-        size_t nl = strlen(z->name);
-        off += 30 + nl + z->len;
-        cd += 46 + nl;
-    }
-    free(buf);
-    *out = l.e;
-    *count = l.n;
-    *size = off + cd + 22;
-    if (*size >= 0xFFFFFFFFull) {
-        kl_backup_free(l.e, l.n);
-        errno = EFBIG;
-        return -1;
-    }
-    return 0;
+    return finalize(&l, out, count, size);
 }
 
 static void le16(unsigned char *p, uint16_t v) {
@@ -454,6 +459,28 @@ int kl_backup_stream(kl_zent_t *e, int n, bool (*put)(void *ctx, const void *p, 
     le32(h + 16, cd_off);
     free(buf);
     return put(ctx, h, 22) ? 0 : -1;
+}
+
+/* Every regular file under dir (depth levels of folders), names relative to dir. For reports. */
+int kl_zip_tree(const char *dir, int depth, const char *extra_name, const char *extra_data,
+                kl_zent_t **out, int *count, uint64_t *size) {
+    crc_init();
+    list_t l = {0};
+    add_tree(&l, dir, "", depth);
+    for (int i = 0; i < l.n; i++) {   /* add_tree names start with "/" when prefix is "" */
+        if (l.e[i].name[0] == '/') {
+            memmove(l.e[i].name, l.e[i].name + 1, strlen(l.e[i].name));
+        }
+    }
+    if (extra_name && extra_data) {
+        add_inline(&l, extra_name, extra_data);
+    }
+    if (l.oom || !l.n) {
+        kl_backup_free(l.e, l.n);
+        errno = l.oom ? ENOMEM : ENOENT;
+        return -1;
+    }
+    return finalize(&l, out, count, size);
 }
 
 void kl_backup_free(kl_zent_t *e, int n) {

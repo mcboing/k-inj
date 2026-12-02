@@ -14,6 +14,8 @@ int main(void) {
     kl_parts_sync();
     kl_kit_commit_staged();
     kl_web_start();
+    kl_runlog_start();
+    kl_report_start();
     for (;;) {
         usleep(500 * 1000);
         /* a game "starts": proc/launch holds "pid tid" lines (the watcher does this on the console) */

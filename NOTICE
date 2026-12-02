@@ -43,5 +43,13 @@ address given.
 The same binaries are bundled by Kraken Mount (GPL-3.0-or-later), whose
 THIRD_PARTY_NOTICES lists the same sources.
 
+k-inj also embeds a library of its own:
+
+- LocusPocus 0.1.0, by mcboing: libScePlayGo.sprx, a PlayGo emulator for Unreal
+  Engine dumps. GPL-3.0-or-later. Source: parts/locuspocus in this repository;
+  vendor/locuspocus/libScePlayGo.sprx is built from it. It shares no code with
+  pgo_stub; pgo_stub served as the reference for the file layout the PS5 loader
+  accepts. Built with John Törnblom's ps5-payload-sdk headers and NID tool.
+
 k-inj ships no backport libraries (libSceAgc, libScePsml and the like); those
 come from each game's own package.

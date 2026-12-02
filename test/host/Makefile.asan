@@ -2,8 +2,8 @@
 ROOT ?= /tmp/kinj-host
 DEFS := -DTEST_ROOT='"$(ROOT)"' -DKL_ROOT='"$(ROOT)/data/k-inj"' \
         \
-        -DKL_APPMETA='"$(ROOT)/user/appmeta"' -DKL_USER_APP='"$(ROOT)/user/app"' -DKL_PREFIX='"$(ROOT)"' -DMNAMELEN=1024 -DMFSNAMELEN=16
-SRCS := test/host/main.c test/host/stubs.c test/host/measure_stub.c src/web.c src/kits.c src/sha256.c src/parts.c src/backup.c src/ident.c src/dyn.c src/needs.c src/loaded.c src/storage.c test/host/procmods_stub.c
+        -DKL_APPMETA='"$(ROOT)/user/appmeta"' -DKL_USER_APP='"$(ROOT)/user/app"' -DKL_PREFIX='"$(ROOT)"' -DKL_HOST_MSGBUF -DMNAMELEN=1024 -DMFSNAMELEN=16
+SRCS := test/host/main.c test/host/stubs.c test/host/measure_stub.c src/web.c src/kits.c src/sha256.c src/parts.c src/backup.c src/ident.c src/dyn.c src/needs.c src/loaded.c src/storage.c src/klogbuf.c src/runlog.c src/mask.c src/report.c test/host/procmods_stub.c
 all:
 	cd ../.. && cc -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 	  -Wall -Wextra -Wno-format-truncation -std=gnu11 -Isrc $(DEFS) -o test/host/kinj-asan $(SRCS) -lpthread

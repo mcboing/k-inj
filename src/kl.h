@@ -23,7 +23,7 @@
 #define KL_NAME        "k-inj"
 #define KL_PROC_NAME   "k-inj.elf"
 #ifndef KL_VERSION
-#define KL_VERSION     "1.0.2-alpha"
+#define KL_VERSION     "1.1.0-alpha"
 #endif
 
 /* Everything k-inj owns lives under ROOT. Overridable for the host test build. */
@@ -43,6 +43,7 @@
 #define KL_LOADED      KL_ROOT "/loaded"     /* loaded/<TID>.json: what the game loaded on its last run */
 #define KL_SYSLIB      KL_ROOT "/syslib"     /* syslib/<file>: the console copy's exported NIDs */
 #define KL_BUILD       KL_ROOT "/build"      /* build/<TID>: build the kit at the next launch */
+#define KL_REPORTS     KL_ROOT "/reports"    /* error reports (report.c) */
 #define KL_LOG         KL_ROOT "/k-inj.log"
 #define KL_LOG_OLD     KL_ROOT "/k-inj.log.1"
 #define KL_LOG_MAX     (1024 * 1024)
@@ -172,6 +173,9 @@ typedef struct kl_zent kl_zent_t;
 int  kl_backup_build(const char *tid, const char *(*name)(const char *), kl_zent_t **out, int *n, uint64_t *size);
 int  kl_backup_stream(kl_zent_t *e, int n, bool (*put)(void *ctx, const void *p, size_t len), void *ctx);
 void kl_backup_free(kl_zent_t *e, int n);
+/* A zip of every file under dir (depth folder levels), plus one inline file when extra_name is set. */
+int  kl_zip_tree(const char *dir, int depth, const char *extra_name, const char *extra_data,
+                 kl_zent_t **out, int *count, uint64_t *size);
 int  kl_restore_zip(const char *zip, char *msg, size_t len);
 
 /* ---- parts.c ---- */
@@ -180,6 +184,9 @@ typedef struct {
     const char          *label;   /* e.g. "ampr-emu-ng v0.5.1" */
     const char          *file;    /* name in fakelib */
     const unsigned char *data, *end;
+    const char          *family;  /* NULL: the library's main build of file; else a second build of
+                                   * the same file kept apart, recognised by this name inside it
+                                   * (e.g. "LocusPocus" for a libScePlayGo.sprx) */
 } kl_part_t;
 extern const kl_part_t kl_parts[];
 extern const int       kl_nparts;
@@ -191,8 +198,11 @@ const kl_part_t *kl_part_by_file(const char *file);
 bool kl_build_label(const char *sha, char *out, size_t len);    /* label of a build seen in the library */
 bool kl_build_known(const char *sha, const char *file);         /* ever in the library as that file */
 bool kl_build_label_in(const char *path, char *out, size_t len);/* version embedded in the file */
-int  kl_part_upload(const char *file, const char *tmp, const char *label, char *msg, size_t len);
-int  kl_part_reset(const char *file, char *msg, size_t len);
+int  kl_part_upload(const kl_part_t *p, const char *tmp, const char *label, char *msg, size_t len);
+int  kl_part_reset(const kl_part_t *p, char *msg, size_t len);
+void kl_part_store(const kl_part_t *p, char *out, size_t len);   /* where the library keeps it */
+const kl_part_t *kl_part_find(const char *id, const char *file);  /* id may be "" (main build of file) */
+const kl_part_t *kl_part_of_build(const char *file, const char *path); /* the part a kit file's build belongs to */
 bool kl_part_is_bundled(const kl_part_t *p, const char *sha);   /* the library file is this k-inj's own */
 int  kl_build_set(const char *sha, const char *file, const char *label, const char *note); /* name/note a build */
 bool kl_build_note(const char *sha, char *out, size_t len);
@@ -298,3 +308,66 @@ int  kl_watch(void);                    /* never returns unless kqueue fails */
 int  kl_active_sessions(void);
 bool kl_mounts_freeze(int ms);          /* stopping: no new mounts; waits at most ms for one under way */
 bool kl_stopping(void);
+
+/* ---- klogbuf.c: the kernel log, read from the kernel's own buffer (kern.msgbuf) ---- */
+#define KL_KLOG_GAP "\x01gap"   /* passed as a line: lines were lost since the last one */
+typedef void (*kl_klog_fn)(const char *line, uint64_t now_ms, void *ctx);
+typedef struct {
+    char   tail[512];   /* the last bytes of the previous snapshot */
+    size_t ntail;
+    bool   primed;
+} kl_kbuf_t;
+void   kl_klog_start(void);                          /* reader thread; reads only while subscribed */
+int    kl_klog_subscribe(kl_klog_fn fn, void *ctx, bool fast);   /* slot or -1; fast = 4 reads a second */
+void   kl_klog_unsubscribe(int slot);
+int    kl_msgbuf_read(char *buf, size_t *len);        /* sysctl kern.msgbuf; the host build fakes it */
+void   kl_kbuf_init(kl_kbuf_t *st);
+size_t kl_kbuf_new_text(kl_kbuf_t *st, const char *snap, size_t len, bool take_backlog,
+                        const char **out, bool *gap);
+void   kl_kbuf_lines(const char *text, size_t n, char *carry, size_t *ncarry, size_t carry_cap,
+                     void (*emit)(const char *line, void *arg), void *arg);
+
+/* ---- runlog.c: one record per game run in k-inj.log (kit or no kit) ---- */
+typedef enum { KL_RUN_NONE, KL_RUN_CRASHED, KL_RUN_CLOSED, KL_RUN_KILLED_HANG, KL_RUN_KILLED, KL_RUN_QUIT, KL_RUN_LOST } kl_run_end_t;
+typedef struct {
+    bool     active;
+    char     tid[TID_LEN + 1];
+    uint64_t t0;                 /* the launch request (kl_now_ms) */
+    uint64_t on_screen_ms;       /* AppScreen, 0 = not yet */
+    int      reads, writes, syncs;
+    bool     crashed, hung, close_asked, forced;
+    kl_run_end_t end;
+    uint64_t first_read_ms;      /* the first save read (the title screen's save list) */
+    uint64_t saved_ms;           /* first write or game sync AFTER_TITLE_MS past that, 0 = none */
+    char     seen_dirs[256];     /* "|dir|" for each save folder already logged */
+    char     pending_reads[256]; /* save folders read since the last flush */
+    uint64_t pending_since, last_read;
+} kl_run_t;
+typedef void (*kl_run_sink)(const char *tid, const char *msg, void *ctx);
+void kl_run_init(kl_run_t *r);
+void kl_run_line(kl_run_t *r, const char *line, uint64_t now, kl_run_sink sink, void *ctx);
+void kl_runlog_start(void);                 /* subscribes to the kernel log for good */
+void kl_runlog_current(kl_run_t *out);
+
+/* ---- mask.c: IPs, e-mail and user IDs out of report files ---- */
+#define KL_MASK_IDS 8
+#define KL_MASK_IPS 64
+typedef struct {
+    uint32_t ids[KL_MASK_IDS];
+    int      nids;
+    char     ips[KL_MASK_IPS][16];
+    int      nips;
+} kl_mask_t;
+void kl_mask_init(kl_mask_t *m);
+void kl_mask_learn(kl_mask_t *m, const char *line);
+void kl_mask_line(kl_mask_t *m, const char *in, char *out, size_t cap);
+int  kl_mask_learn_file(kl_mask_t *m, const char *path);
+int  kl_mask_apply_file(kl_mask_t *m, const char *path);
+
+/* ---- report.c: error reports, one whole armed run each ---- */
+void  kl_report_start(void);
+int   kl_report_arm(const char *tid, char *msg, size_t len);      /* 0 armed, -1 refused (msg) */
+int   kl_report_cancel(const char *tid, char *msg, size_t len);
+bool  kl_report_latest(const char *tid, char *dir, size_t len);  /* newest finished report folder */
+char *kl_report_status_json(const char *tid);                     /* malloc'd */
+char *kl_reports_json(void);                                       /* malloc'd: state + newest report per title */

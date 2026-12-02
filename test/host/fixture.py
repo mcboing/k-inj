@@ -166,3 +166,7 @@ game("PPSA05503", "Queued Test", "01.000.000", (90, 90, 90))
 os.makedirs(J("proc"), exist_ok=True)
 open(J("proc/100"), "w").write("1 /system/common/lib/libkernel.sprx\n5 /system/common/lib/libSceAgc.sprx\n")
 print("0.7 fixture: backport, package and queued titles; console libs; process 100")
+
+# the host build's stand-in for the kernel's log buffer (klogbuf.c reads it; tests append lines)
+with open(J("msgbuf"), "w") as f:
+    f.write("fixture: kernel log starts here\n")

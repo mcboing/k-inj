@@ -26,9 +26,6 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/types.h>
@@ -89,7 +86,6 @@ static uint64_t g_launch_at;
 static char     g_saves[16][40];             /* save dirs already marked this run */
 static int      g_nsaves;
 
-#define KLOG_PORT      3232
 #define LAUNCH_MAX_MS  30000ULL   /* a launch request this recent starts the run */
 
 /* ---------- sysctl readers ---------- */
@@ -640,6 +636,7 @@ void kl_measure_start(void) {
     pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&at, 512 * 1024);
     int rc = pthread_create(&t, &at, measure_main, NULL);
+    kl_klog_start();
     int rc2 = pthread_create(&t, &at, klog_main, NULL);
     pthread_attr_destroy(&at);
     if (rc != 0 || rc2 != 0) {
@@ -678,9 +675,7 @@ int kl_measure_mark(const char *label) {
 }
 
 /* ---------- automatic marks from the kernel log ----------
- * klogsrv sends /dev/klog to every client on port 3232; this thread is one more client, and only
- * while recording is on. It must keep reading: klogsrv writes to its clients one after another,
- * so a client that stops reading would hold up the others. */
+ * Lines come from klogbuf.c (the kernel's own buffer), only while recording is on. */
 
 static void klog_line(const char *l, uint64_t now) {
     const char *p;
@@ -751,74 +746,33 @@ static void klog_line(const char *l, uint64_t now) {
     }
 }
 
+static void klog_cb(const char *line, uint64_t now, void *ctx) {
+    (void)ctx;
+    if (strcmp(line, KL_KLOG_GAP) != 0) {
+        klog_line(line, now);
+    }
+}
+
+/* Subscribes to the kernel log while recording is on (klogbuf.c reads it from the kernel's own
+ * buffer, so a stalled klog server no longer turns the automatic marks off). */
 static void *klog_main(void *arg) {
     (void)arg;
 #ifdef __FreeBSD__
     pthread_set_name_np(pthread_self(), KL_PROC_NAME);
 #endif
-    int fd = -1;
-    bool told = false;
-    char buf[4096];
-    size_t have = 0;
+    int slot = -1;
     for (;;) {
-        if (!kl_exists(KL_MEASURE_ON)) {
-            if (fd >= 0) {
-                close(fd);
-                fd = -1;
+        bool on = kl_exists(KL_MEASURE_ON);
+        if (on && slot < 0) {
+            slot = kl_klog_subscribe(klog_cb, NULL, true);
+            if (slot >= 0) {
+                kl_log(NULL, "measure: reading the kernel log for automatic marks (launch, on screen, save loaded)");
             }
-            told = false;
-            sleep(1);
-            continue;
+        } else if (!on && slot >= 0) {
+            kl_klog_unsubscribe(slot);
+            slot = -1;
         }
-        if (fd < 0) {
-            fd = socket(AF_INET, SOCK_STREAM, 0);
-            struct sockaddr_in a;
-            memset(&a, 0, sizeof(a));
-            a.sin_family = AF_INET;
-            a.sin_port = htons(KLOG_PORT);
-            a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof(a)) != 0) {
-                if (!told) {
-                    told = true;
-                    kl_log(NULL, "measure: no klog server on port %d; automatic marks off (Mark still works)", KLOG_PORT);
-                }
-                if (fd >= 0) {
-                    close(fd);
-                }
-                fd = -1;
-                sleep(5);
-                continue;
-            }
-            struct timeval tv = {1, 0};
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-            have = 0;
-            told = false;
-            kl_log(NULL, "measure: reading the kernel log for automatic marks (launch, on screen, save loaded)");
-        }
-        ssize_t r = recv(fd, buf + have, sizeof(buf) - 1 - have, 0);
-        if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
-            continue;
-        }
-        if (r <= 0) {
-            close(fd);
-            fd = -1;
-            sleep(1);
-            continue;
-        }
-        uint64_t now = kl_now_ms();
-        have += (size_t)r;
-        buf[have] = '\0';
-        char *start = buf, *nl;
-        while ((nl = strchr(start, '\n'))) {
-            *nl = '\0';
-            klog_line(start, now);
-            start = nl + 1;
-        }
-        have = (size_t)(buf + have - start);
-        if (have == sizeof(buf) - 1) {
-            have = 0;   /* a line longer than the buffer: drop it */
-        }
-        memmove(buf, start, have);
+        sleep(1);
     }
     return NULL;
 }

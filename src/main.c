@@ -127,6 +127,8 @@ int main(void) {
     int kits = kl_count_kits(&enabled);
     kl_log(NULL, "%d kit(s), %d enabled", kits, enabled);
     kl_web_start();
+    kl_runlog_start();
+    kl_report_start();
     kl_measure_start();
     char web[48] = "";
     if (!kl_exists(KL_NOWEB)) {

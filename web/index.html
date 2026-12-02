@@ -287,6 +287,22 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
 .warnbox.warn { background: rgba(245,158,11,.08); border: 1px solid rgba(245,158,11,.3); color: #fde68a; }
 .warnbox.ok { background: rgba(34,197,94,.08); border: 1px solid rgba(34,197,94,.3); color: #bbf7d0; }
 .modal .actions { justify-content: flex-end; margin-top: 16px; }
+.rep { padding: 14px 18px; }
+.rep .state { font-size: 14px; line-height: 1.5; }
+.rep .state b { color: var(--text); }
+.rep .rows { margin-top: 10px; border-top: 1px solid var(--line); }
+.rep .rrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 9px 0; border-bottom: 1px dashed var(--line); font-size: 13.5px; }
+.rep .rrow .info { flex: 1 1 200px; }
+.rep .rrow .btn { margin-left: auto; }
+.rep .rrow .info { flex: 1; min-width: 0; }
+.rep .rrow .v { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.caplist { margin: 10px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.caplist b { color: var(--text); font-weight: 600; }
+.steps { margin: 12px 0 0; padding-left: 20px; font-size: 13.5px; line-height: 1.55; }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; margin-top: 8px; font-size: 13.5px; }
+.picks label { display: flex; gap: 8px; align-items: center; }
+.picks input { accent-color: var(--accent); width: 16px; height: 16px; }
+.modal textarea { width: 100%; min-height: 84px; margin-top: 10px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; font: inherit; font-size: 13.5px; resize: vertical; }
 @media (max-width: 560px) { .swap { grid-template-columns: 1fr; } .swap .arrow { transform: rotate(90deg); } }
 
 @media (max-width: 560px) {
@@ -318,6 +334,9 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
     <button class="btn" id="restorebtn" title="Put kits back from a k-inj backup zip">Restore from backup…</button>
   </h2>
   <div class="card list" id="kits"><div class="empty">Loading…</div></div>
+
+  <h2>Error report <span class="count" id="repcount"></span></h2>
+  <div class="card rep" id="report"><div class="empty">Loading…</div></div>
 
   <h2>Library <span class="count" id="libcount"></span></h2>
   <div class="card list" id="library"></div>
@@ -655,8 +674,10 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
       r.readAsArrayBuffer(file);
     });
   }
-  function librarySide(fileName) {
-    var l = (LIB || []).filter(function (x) { return x.file.toLowerCase() === fileName.toLowerCase(); })[0];
+  function librarySide(fileName, partId) {
+    var l = (LIB || []).filter(function (x) {
+      return x.file.toLowerCase() === fileName.toLowerCase() && (partId ? x.id === partId : !x.family);
+    })[0];
     return l ? { label: l.label, note: NOTES[l.sha256] || "", ident: l.ident, size: l.size, sha: l.sha256 } : null;
   }
 
@@ -725,7 +746,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
         var acts = "";
         var older = f.update && verCmp(f.update, KNOWN[f.sha256]) < 0;
         if (f.update) st += '<span class="st changed" title="The library holds a different build of this file">library: ' + esc(f.update) + (older ? " (older)" : "") + '</span>';
-        if (f.update && !k.locked && !k.active) acts += '<button class="linkbtn" data-act="libupdate" data-name="' + esc(f.name) + '">' +
+        if (f.update && !k.locked && !k.active) acts += '<button class="linkbtn" data-act="libupdate" data-name="' + esc(f.name) + '" data-id="' + esc(f.update_part || "") + '">' +
           (older ? "Use library build (older)" : "Update to library build") + '</button>';
         if (!k.locked && !k.active) {
           if (!removed) acts += '<button class="linkbtn" data-act="replace" data-name="' + esc(f.name) + '">Replace</button>';
@@ -767,6 +788,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
         '<div class="kv">File switches apply from the next launch. A file switched off is left out of the mount; the kit itself is not changed. Hashes are the first 8 characters of each file\'s SHA-256 (hover for all of it).</div>' +
         '<div class="actions"><button class="btn" data-act="loaded" title="Which libraries the game had loaded on its last run, and from where">What it loaded</button>' +
           '<button class="btn" data-act="needs" title="What the game imports from each kit file, and whether the console\'s own copy has it">Why each file is needed</button>' +
+          '<button class="btn" data-act="report" title="Record this game\'s next launch, start to finish, for a bug report">Error report…</button>' +
           (k.build && k.build.staged
             ? '<span class="tag warn" title="Built while the game ran; the kit cannot change while it is mounted">Rebuilt: replaces the kit when the game closes</span><button class="linkbtn" data-act="rebuildcancel">Discard</button>'
           : k.build && k.installed && !k.locked
@@ -867,14 +889,15 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
   function renderLibrary(s) {
     var lib = s.library || [];
     var pending = {};
-    s.kits.forEach(function (k) { k.files.forEach(function (f) { if (f.update) pending[f.name.toLowerCase()] = (pending[f.name.toLowerCase()] || 0) + 1; }); });
+    function key(id, file) { return (id || "") + "/" + file.toLowerCase(); }
+    s.kits.forEach(function (k) { k.files.forEach(function (f) { if (f.update) { var kk = key(f.update_part, f.name); pending[kk] = (pending[kk] || 0) + 1; } }); });
     var lj = JSON.stringify([lib, pending]);
     if (lj === last.library) return;
     last.library = lj;
     $("libcount").textContent = lib.length ? lib.length + " files" : "";
     $("library").innerHTML = lib.map(function (l) {
-      var n = pending[l.file.toLowerCase()] || 0;
-      return '<div class="main" data-file="' + esc(l.file) + '"><div class="info">' +
+      var n = pending[key(l.id, l.file)] || 0;
+      return '<div class="main" data-file="' + esc(l.file) + '" data-id="' + esc(l.id) + '"><div class="info">' +
         '<div class="name" style="font-family:var(--mono);font-size:13.5px">' + esc(l.file) + '</div>' +
         '<div class="meta"><span>' + esc(l.label) + '</span>' + (idLine(l.ident) ? '<span>' + idLine(l.ident) + '</span>' : '') +
         '<span class="badge ' + (l.bundled ? "native" : "kit") + '">' + (l.bundled ? "bundled" : "your build") + '</span>' +
@@ -924,6 +947,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
     var kj = JSON.stringify(s.kits);
     if (kj !== last.kits) {
       last.kits = kj;
+      setTimeout(decorateReportButtons, 0);
       $("kits").innerHTML = s.kits.length ? s.kits.map(kitRow).join("") :
         '<div class="empty">No kits yet. Open <b>Games without a kit</b> below: <b>Build kit</b> takes the game\'s own fakelib, <b>Test kit</b> starts from k-inj\'s bundled libraries.</div>';
     }
@@ -933,9 +957,11 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
     var oj = JSON.stringify(s.others);
     if (oj !== last.others) {
       last.others = oj;
+      setTimeout(decorateReportButtons, 0);
       $("others").innerHTML = s.others.map(function (o) {
         return '<div class="mini" data-tid="' + esc(o.tid) + '">' + icon(o.tid) + '<span>' + esc(o.name || o.tid) + '</span><span class="tid">' + esc(o.tid) + '</span>' +
-          buildBtn(o) + '<button class="btn" data-act="testkit">Test kit</button></div>';
+          buildBtn(o) + '<button class="btn" data-act="testkit">Test kit</button>' +
+          '<button class="btn" data-act="report" title="Record this game\'s next launch, start to finish, for a bug report">Error report…</button></div>';
       }).join("");
     }
   }
@@ -986,7 +1012,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
       chain = chain.then(function (ok) {
         if (!ok) return false;
         var cur = kit.files.filter(function (x) { return x.name.toLowerCase() === fn.toLowerCase() && x.status !== "removed"; })[0];
-        return confirmSwap((cur ? "Replace " : "Add ") + fn + " in " + nm, fn, kitSide(cur), librarySide(fn));
+        return confirmSwap((cur ? "Replace " : "Add ") + fn + " in " + nm, fn, kitSide(cur), librarySide(fn, part.id));
       });
     });
     chain.then(function (ok) {
@@ -1009,6 +1035,8 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
       return;
     }
     if (a === "loaded" || a === "needs") { showInsight(tid, a); return; }
+    if (a === "report") { reportArm(tid); return; }
+    if (a === "repdl") { reportDownload(tid, b.getAttribute("data-stamp")); return; }
     if (a === "hideins") { if (INSIGHT[tid]) INSIGHT[tid].show = null; last.kits = null; if (LAST_S) render(LAST_S); return; }
     if (a === "syslib") {
       var sl = b.getAttribute("data-name");
@@ -1061,9 +1089,9 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
       return;
     }
     if (a === "libupdate") {
-      var un = b.getAttribute("data-name");
-      confirmSwap("Update " + un + " in " + name, un, kitSide(kitFile(un)), librarySide(un)).then(function (go) {
-        if (go) act(post("/api/part_apply?tid=" + encodeURIComponent(tid) + "&file=" + encodeURIComponent(un)),
+      var un = b.getAttribute("data-name"), upid = b.getAttribute("data-id") || "";
+      confirmSwap("Update " + un + " in " + name, un, kitSide(kitFile(un)), librarySide(un, upid)).then(function (go) {
+        if (go) act(post("/api/part_apply?tid=" + encodeURIComponent(tid) + "&file=" + encodeURIComponent(un) + "&id=" + encodeURIComponent(upid)),
           un + " updated to the library build. Applies from the next launch.");
       });
       return;
@@ -1514,6 +1542,8 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
     var b = ev.target.closest("[data-act]");
     if (!b) return;
     var file = b.closest("[data-file]").getAttribute("data-file");
+    var pid = b.closest("[data-file]").getAttribute("data-id") || "";
+    var idq = "&id=" + encodeURIComponent(pid);
     var a = b.getAttribute("data-act");
     if (a === "libupload") {
       pickFile(function (f) {
@@ -1522,7 +1552,7 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
           label = prompt("A name for this build of " + file + " (optional), e.g. PlayGo stub 0.7:", "") || "";
         }
         toast("Uploading " + f.name + "…");
-        act(fetch("/api/part_upload?file=" + encodeURIComponent(file) + "&label=" + encodeURIComponent(label), {
+        act(fetch("/api/part_upload?file=" + encodeURIComponent(file) + idq + "&label=" + encodeURIComponent(label), {
           method: "POST", headers: { "X-KInj": "1", "Content-Type": "application/octet-stream" }, body: f
         }).then(function (r) {
           return r.json().catch(function () { return {}; }).then(function (j) {
@@ -1533,10 +1563,10 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
       });
     } else if (a === "libreset") {
       if (!confirm("Put the bundled build of " + file + " back in the library? Kits are not changed.")) return;
-      act(post("/api/part_reset?file=" + encodeURIComponent(file)), "Library " + file + " reset to the bundled build");
+      act(post("/api/part_reset?file=" + encodeURIComponent(file) + idq), "Library " + file + " reset to the bundled build");
     } else if (a === "applyall") {
       if (!confirm("Put the library's build of " + file + " into every unlocked kit that holds another library build of it? Each kit keeps its original, and locked kits are skipped.")) return;
-      act(post("/api/part_apply_all?file=" + encodeURIComponent(file)), function (j) {
+      act(post("/api/part_apply_all?file=" + encodeURIComponent(file) + idq), function (j) {
         return j.updated + " kit(s) updated" + (j.skipped ? "; " + j.skipped + " skipped (locked or in use: " + j.skipped_list + ")" : "") + ". Applies from the next launch.";
       });
     }
@@ -1572,6 +1602,158 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
     act(post("/api/testkit?tid=" + encodeURIComponent(tid)), "Test kit made. It is off until you switch it on.");
   }
   $("others").addEventListener("click", testKit);
+
+  /* ---------- error reports ---------- */
+  var CAPTURE = [
+    ["The result", "a one-line verdict and how the run ended"],
+    ["What k-inj did", "what it mounted and when"],
+    ["The kit", "its files, their versions and hashes"],
+    ["The game", "its version details and where it is installed"],
+    ["The game folder", "file names and sizes, no file contents"],
+    ["What loaded", "which libraries the game loaded"],
+    ["Game activity", "CPU, memory and save activity while it runs"],
+    ["The system log", "from launch to exit, with network addresses and account IDs removed"],
+    ["Setup", "firmware, payloads running, free space"],
+    ["History", "results of earlier reports for this game"]
+  ];
+  var PICKS = ["Stuck on the splash screen", "Black screen", "An error message", "Crashed to the home screen",
+               "Screen artifacts", "A save or Continue won't load", "Froze, can't close it", "Something else"];
+  var REP = null;
+  function gname(tid) { return M.names[tid] || tid; }
+  function modal(html, onclick) {
+    var bg = document.createElement("div");
+    bg.className = "modal-bg";
+    bg.innerHTML = '<div class="modal" role="dialog" aria-modal="true">' + html + '</div>';
+    function done() { document.removeEventListener("keydown", key); bg.remove(); }
+    function key(ev) { if (ev.key === "Escape") done(); }
+    bg.addEventListener("click", function (ev) {
+      if (ev.target === bg) { done(); return; }
+      var b = ev.target.closest("[data-r]");
+      if (b) onclick(b.getAttribute("data-r"), bg, done);
+    });
+    document.addEventListener("keydown", key);
+    document.body.appendChild(bg);
+    var f = bg.querySelector('[data-r="ok"]');
+    if (f) f.focus();
+    return bg;
+  }
+  function reportArm(tid) {
+    if (REP && REP.state === "armed" && REP.title === tid) {
+      post("/api/report_cancel?tid=" + encodeURIComponent(tid)).then(function () { toast("Report cancelled"); loadReports(); })
+        .catch(function (e) { toast("Failed: " + e.message, true); });
+      return;
+    }
+    if (REP && REP.state !== "idle") {
+      toast(REP.state === "armed" ? "A report is already armed for " + gname(REP.title) + ": cancel it first" : "A report is recording " + gname(REP.title), true);
+      return;
+    }
+    modal('<h3>Error report for ' + esc(gname(tid)) + '</h3>' +
+      '<div class="sub">Records the next launch of this game, start to finish. It never changes how the game launches.</div>' +
+      '<b style="font-size:13.5px">What the report captures</b><ul class="caplist">' +
+      CAPTURE.map(function (c) { return '<li><b>' + esc(c[0]) + ':</b> ' + esc(c[1]) + '</li>'; }).join("") + '</ul>' +
+      '<b style="font-size:13.5px;display:block;margin-top:12px">Then</b><ol class="steps">' +
+      '<li>Launch the game and try to reach the problem.</li>' +
+      '<li>If it errors or hangs, leave it there for about a minute.</li>' +
+      '<li>Close the game. The report is ready to download once it has closed.</li></ol>' +
+      '<div class="actions"><button class="btn" data-r="no">Cancel</button><button class="btn primary" data-r="ok">Arm report</button></div>',
+      function (r, bg, done) {
+        if (r !== "ok") { done(); return; }
+        post("/api/report_arm?tid=" + encodeURIComponent(tid)).then(function () {
+          done(); toast("Armed: launch " + gname(tid) + " now"); loadReports();
+        }).catch(function (e) { toast("Failed: " + e.message, true); });
+      });
+  }
+  function reportDownload(tid, stamp) {
+    var url = "/api/report_download?tid=" + encodeURIComponent(tid);
+    modal('<h3>What did you see?</h3>' +
+      '<div class="sub">Optional, but it helps: it is added to the report as what-you-saw.txt. ' + esc(gname(tid)) + ', report ' + esc(stamp) + '.</div>' +
+      '<div class="picks">' + PICKS.map(function (p, i) { return '<label><input type="checkbox" data-pick="' + i + '">' + esc(p) + '</label>'; }).join("") + '</div>' +
+      '<textarea maxlength="2000" placeholder="The exact error message, and anything else you noticed"></textarea>' +
+      '<div class="actions"><button class="btn" data-r="skip">Skip and download</button><button class="btn primary" data-r="ok">Add and download</button></div>',
+      function (r, bg, done) {
+        if (r === "skip") { done(); location.href = url; return; }
+        var picked = Array.prototype.slice.call(bg.querySelectorAll("[data-pick]:checked")).map(function (c) { return "- " + PICKS[+c.getAttribute("data-pick")]; });
+        var text = bg.querySelector("textarea").value.trim();
+        var body = (picked.length ? "What happened:\n" + picked.join("\n") + "\n" : "") + (text ? (picked.length ? "\n" : "") + text + "\n" : "");
+        if (!body) { done(); location.href = url; return; }
+        fetch("/api/report_saw?tid=" + encodeURIComponent(tid), { method: "POST", headers: { "X-KInj": "1", "Content-Type": "text/plain" }, body: body.slice(0, 2000) })
+          .then(function (resp) { if (!resp.ok) throw new Error("HTTP " + resp.status); done(); location.href = url; })
+          .catch(function (e) { toast("Failed: " + e.message, true); });
+      });
+  }
+  function mins(s) { s = Math.round(s); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; }
+  function renderReports(d) {
+    REP = d;
+    var h;
+    if (d.state === "armed")
+      h = '<div class="state">Armed for <b>' + esc(gname(d.title)) + '</b>. Launch the game now and try to reach the problem; if it errors or hangs, leave it there for about a minute, then close it.</div>' +
+          '<div class="actions" style="margin-top:10px"><button class="btn" data-act="repcancel">Cancel</button></div>';
+    else if (d.state === "recording")
+      h = '<div class="state"><span class="tag run">Recording</span> <b>' + esc(gname(d.title)) + '</b>, ' + mins(d.since_s) +
+          '. Close the game when you are done; the report is ready once it has closed.</div>';
+    else
+      h = '<div class="state">Something not working? Press <b>Error report…</b> next to the game (in its kit details, or under <b>Games without a kit</b>) before you launch it. ' +
+          'k-inj then records that one launch, start to finish, for you to download and send.</div>';
+    if (d.reports.length)
+      h += '<div class="rows">' + d.reports.map(function (r) {
+        var dt = r.stamp.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)$/, "$1-$2-$3T$4:$5:$6Z");
+        return '<div class="rrow">' + icon(r.tid) + '<div class="info"><b>' + esc(gname(r.tid)) + '</b> <span class="tid">' + esc(r.tid) + '</span>' +
+          '<div class="v">' + esc(r.verdict || "(no verdict)") + ' · ' + esc(when(dt)) + '</div></div>' +
+          '<button class="btn" data-act="repdl" data-tid="' + esc(r.tid) + '" data-stamp="' + esc(r.stamp) + '">' + ICON_DL_BTN + 'Download</button></div>';
+      }).join("") + '</div>';
+    if (h !== last.report) { last.report = h; $("report").innerHTML = h; }
+    decorateReportButtons();
+    $("repcount").textContent = d.state === "idle" ? (d.reports.length ? "(" + d.reports.length + ")" : "") : d.state;
+  }
+  /* The Error report button in each game's own row follows the report: armed, recording, ready. */
+  function decorateReportButtons() {
+    if (!REP) return;
+    var latest = {};
+    REP.reports.forEach(function (r) { latest[r.tid] = r; });
+    Array.prototype.forEach.call(document.querySelectorAll('#kits [data-act="report"], #others [data-act="report"]'), function (b) {
+      var holder = b.closest("[data-tid]");
+      if (!holder) return;
+      var tid = holder.getAttribute("data-tid");
+      var mine = REP.state !== "idle" && REP.title === tid;
+      var label = mine ? (REP.state === "armed" ? "Report armed · Cancel" : "Recording report…") : "Error report…";
+      if (b.textContent !== label) b.textContent = label;
+      b.disabled = mine && REP.state === "recording";
+      b.classList.toggle("primary", mine && REP.state === "armed");
+      var dl = b.nextElementSibling && b.nextElementSibling.getAttribute("data-act") === "repdl" ? b.nextElementSibling : null;
+      if (latest[tid] && !dl) {
+        dl = document.createElement("button");
+        dl.className = "btn";
+        dl.setAttribute("data-act", "repdl");
+        dl.innerHTML = ICON_DL_BTN + "Download report";
+        b.insertAdjacentElement("afterend", dl);
+      }
+      if (dl && latest[tid]) {
+        dl.setAttribute("data-tid", tid);
+        dl.setAttribute("data-stamp", latest[tid].stamp);
+        dl.title = latest[tid].verdict;
+      } else if (dl) {
+        dl.remove();
+      }
+    });
+  }
+  function loadReports() {
+    return fetch("/api/reports", { cache: "no-store" }).then(function (r) { return r.json(); }).then(renderReports).catch(function () {});
+  }
+  $("report").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-act]");
+    if (!b) return;
+    var a = b.getAttribute("data-act");
+    if (a === "repcancel" && REP) post("/api/report_cancel?tid=" + encodeURIComponent(REP.title)).then(function () { toast("Report cancelled"); loadReports(); }).catch(function (e) { toast("Failed: " + e.message, true); });
+    if (a === "repdl") reportDownload(b.getAttribute("data-tid"), b.getAttribute("data-stamp"));
+  });
+  $("others").addEventListener("click", function (ev) {
+    var b = ev.target.closest('[data-act="report"], [data-act="repdl"]');
+    if (!b) return;
+    var tid = b.closest(".mini").getAttribute("data-tid");
+    if (b.getAttribute("data-act") === "report") reportArm(tid);
+    else reportDownload(tid, b.getAttribute("data-stamp"));
+  });
+
 
   var lastLiveId = null;
   function refreshMeasure() {
@@ -1662,11 +1844,12 @@ table.cmp .key { display: inline-block; width: 10px; height: 3px; border-radius:
     }).then(function () { busy = false; });
   });
 
-  refresh().then(refreshMeasure).then(loadStorage);
+  refresh().then(refreshMeasure).then(loadReports).then(loadStorage);
   setInterval(function () {
     if (document.hidden || stopped) return;
     refresh();
     refreshMeasure();
+    loadReports();
     if ($("logfold").open && $("logfollow").checked) loadLog();
     if ($("storefold").open) loadStorage();
   }, 3000);
