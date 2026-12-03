@@ -1,6 +1,13 @@
 # k-inj 1.1.0-beta
 
-k-inj is a background payload for a jailbroken PS5. When a game launches, it lays a **kit** (that game's replacement system libraries) over the system library folder the game loads from, so the game gets those files instead of the console's copies; everything else in the folder stays as it was. When the game closes, the kit is taken away again. The installed game and the console's files are never changed. A control page in your browser lets you build kits, switch single files on and off, see what the game actually loaded, and measure what a kit costs.
+**In plain words:** k-inj is a helper you load on a jailbroken PS5. It gives backported games the extra system files they need to run, and lets each game you turn on see your console's `/data` folder and your USB and extended-storage drives, which homebrew apps need to load their files. You choose which games use it from a simple web page on your phone or PC. It never changes your games or your console, and everything it does is undone when the game closes. To use it: load `k-inj.elf`, open `http://<console IP>:1773` in a browser, find your game, press **Build kit** (for a backported game) or **Create kit** (for a homebrew app), switch the game on, and launch it.
+
+k-inj is a background payload for a jailbroken PS5. For each game you switch on, it does two things when the game launches, and undoes both when the game closes:
+
+- **Kit:** it lays the game's **kit** (replacement system libraries) over the system library folder the game loads from, so the game gets those files instead of the console's copies; everything else in the folder stays as it was.
+- **Drive views:** it makes `/data` and your mounted USB and extended-storage drives visible inside the game's sandbox. This happens even when the kit has no files, so homebrew apps installed as a title can read their own files under `/data`.
+
+The installed game and the console's files are never changed. A control page in your browser lets you build or create kits, switch single files on and off, see what the game actually loaded, measure what a kit costs, and record an error report of a launch for a tester to send.
 
 > **Beta.** So far tested only on firmware 13.20 with kstuff 1.15 test3, on installed fake-package games. Keep backups of your kits, and use it with games you can afford to reinstall.
 
@@ -13,7 +20,9 @@ A backported game expects some libraries that the console's firmware lacks, or h
 - which build of a library works best;
 - what a kit costs in loading time, CPU and memory.
 
-Once a game's kit is settled, keep it locked (new kits start locked) and the game keeps running that way.
+Once a game's kit is settled, keep it locked (kits built from a game start locked) and the game keeps running that way.
+
+It also gives homebrew apps installed as a title their drive views: **Create kit** makes an empty kit, and switching the app on is enough for it to see `/data`, with no libraries changed.
 
 **What it is not**
 
@@ -45,21 +54,22 @@ Reports from other firmware are welcome. The first line k-inj writes to its log 
 
    A notification shows the version, the number of kits and the control page's port. Only one copy runs at a time: a second one refuses to start.
 2. **Open the control page** in a browser on your PC or phone at `http://<console IP>:1773` (for example `http://192.168.1.50:1773`). Use the IP address, not a host name.
-3. **Build a kit.** Open **Games without a kit** at the bottom of the page and press **Build kit** next to the game.
-   - If the button says **Build at next launch**, the game's files are only readable while it runs: press it, start the game, wait a few seconds, and close it. The kit is built during that launch.
+3. **Make a kit.** Open **Games without a kit** at the bottom of the page.
+   - **A backported game:** press **Build kit**. If the button says **Build at next launch**, the game's files are only readable while it runs: press it, start the game, wait a few seconds, and close it. The kit is built during that launch.
+   - **A homebrew app that needs `/data`:** press **Create kit**. It makes an empty kit; nothing else is needed.
 4. **Switch the game on** with its switch in the Kits list. A new kit is always off until you do.
-5. **Launch the game.** The log shows `overlay MOUNTED`. Close the game normally when you're done.
+5. **Launch the game.** The log shows `overlay MOUNTED` for a kit with files, `drive views only` for an empty one, and `sandbox /data MOUNTED` for both. Close the game normally when you're done.
 
 If something goes wrong, open **Log** at the bottom of the page, or fetch `/data/k-inj/k-inj.log` over FTP.
 
 ## The control page
 
-- **Kits:** one row per kit, with an on/off switch and tags such as *Running*, *Locked*/*Unlocked*, *Not installed* and *Game updated since the kit was made*. The arrow opens the kit's files and actions.
+- **Kits:** one row per kit, with an on/off switch and tags such as *Running*, *Locked*/*Unlocked*, *Not installed*, *Game updated since the kit was made* and *No files: drive views only*. The arrow opens the kit's files and actions.
 - **Error report:** records one launch of a game from start to finish, for you to download and send (below).
 - **Library:** the libraries k-inj bundles for kits: ampr-emu-ng, the PlayGo stub, the DLC emulator and LocusPocus (a PlayGo emulator for Unreal dumps). Upload a newer build to update one; kits with another build of it then offer **Update to library build**, and **Apply to kits** updates every unlocked kit at once. The PlayGo stub and LocusPocus are both `libScePlayGo.sprx` but separate entries: a kit holding one is only ever offered updates of that one.
 - **Measure:** recorded game launches for comparisons (below).
-- **Games without a kit:** installed PS5 games with no kit yet, each with **Build kit** and **Create kit**.
-- **Log:** the end of `k-inj.log`, following new lines.
+- **Games without a kit:** installed PS5 games with no kit yet, each with **Build kit**, **Create kit** and **Error report…**.
+- **Log:** the end of `k-inj.log`, following new lines. Every launch is logged, kit or no kit, with one closing line saying how the run ended.
 - **Storage:** what k-inj keeps on the console (log, Measure runs, kits, their `.prev` copies, the library), with **Clear log** and **Delete all runs**.
 - **Power button** (top right): stops k-inj the same way a payload manager does, after asking. If a game is running with its kit, the question says so (see Safety).
 
@@ -69,7 +79,7 @@ There is no password: anyone on your network can use the page, as with elfldr an
 
 ## Notifications
 
-k-inj shows a console notification for each of these, once per event, and nothing for games without a kit:
+k-inj shows a console notification for each of these, once per event. Games without a kit, and games that get only their drive views (no kit files on), get none:
 
 - started (version, kits, control page port), or why it refused to start;
 - a game's kit applied at launch, with a note when the game was updated since the kit was made (once per game while k-inj runs);
@@ -100,11 +110,13 @@ An installed game's own files can only be read while it starts or runs, so:
 
 The kit it replaces is kept as `<TID>.prev`.
 
-### Created kits and drive views
+### Drive views and created kits
 
-A game switched on gets `/data` and the mounted drives (`/mnt/usbN`, `/mnt/extN`) in its sandbox, even when its kit has no files or every file is switched off. Homebrew that reads its own files under `/data` needs this.
+A game's sandbox normally can't see `/data` or your drives. A game that is switched on gets them as *drive views*: `/data` and every mounted `/mnt/usbN` and `/mnt/extN` appear inside its sandbox at the same paths, from just before it starts until it closes. This happens whenever the game is switched on and has a kit, even when the kit has no files or every file is switched off; the libraries are mounted only when at least one file is on. Nothing is ever mounted into the game's own folder (`/app0`).
 
-**Create kit** makes a new, unlocked, empty kit for a game without a kit. Switch the game on and it gets the drive views alone, with no libraries changed. Build on it with **Add from k-inj** (ampr-emu-ng, PlayGo stub, LocusPocus, DLC emulator), **Add a file** and **Replace**.
+Homebrew installed as a title, for example an app that keeps its data or models under `/data`, needs this: without the views it can't open `/data` at all.
+
+**Create kit** makes a new, unlocked, empty kit for a game without a kit. Switch the game on and it gets the drive views alone, with no libraries changed. Build on it with **Add from k-inj** (ampr-emu-ng, PlayGo stub, LocusPocus, DLC emulator), **Add a file** and **Replace**. Measure counts a drive-views-only run as **Native**, and an error report says *drive views only*.
 
 ### Locking
 
@@ -172,7 +184,7 @@ When a game doesn't work, an error report records one launch of it, start to fin
 
 A report never changes how the game launches. Launching another game first doesn't use it up. If k-inj is stopped or the console restarts before the game ends, the next k-inj start finishes the report and marks it incomplete.
 
-**What it captures:** a one-line verdict (for example *Reached the game*, *Stuck at a menu*, *Crashed at 3.6 s*, *Stuck at splash*, *Closed early*) with how the run ended, the crash reason and hints; k-inj's own log lines for the run; the kit (each file on or off, size, SHA-256, identity, and whether the game loaded it); the game's version details, where it was found and what its eboot imports; file names and sizes in the game folder (no contents; the Unreal `Paks` folder in full, empty files flagged); the modules it loaded; CPU, memory, threads and wait state over time; every save read and write; the system log from arming to exit; firmware, payloads running and free space; and earlier reports for the same game.
+**What it captures:** a one-line verdict (for example *Reached the game*, *Stuck at a menu*, *Crashed at 3.6 s*, *Stuck at splash*, *Closed early*) with how the run ended, the crash reason and hints; k-inj's own log lines for the run; the kit (each file on or off, size, SHA-256, identity, and whether the game loaded it, or that the game got only its drive views); the game's version details, where it was found and what its eboot imports; file names and sizes in the game folder (no contents; the Unreal `Paks` folder in full, empty files flagged); the modules it loaded; CPU, memory, threads and wait state over time; every save read and write; the system log from arming to exit; firmware, payloads running and free space; and earlier reports for the same game.
 
 **What it leaves out:** IP addresses, e-mail addresses and console account IDs are removed from every file (`IP-1`, `EMAIL`, `USER`). No save contents and no game or library files go in. The zip holds plain text files, so a tester can open it before sending it.
 
@@ -180,8 +192,8 @@ Limits: 8 MB of system log per report (after that only k-inj lines, crash blocks
 
 ## Safety
 
-- **Off by default.** Nothing is mounted for a game until you switch it on.
-- **Stopping k-inj while a game runs** (from a payload manager or the page's power button) is safe but leaves work undone. The game keeps running with its kit; k-inj takes its views of your drives out of the game's sandbox and shows *k-inj closed while a kit was mounted*. **Load k-inj again before you close the game**: it takes the game over and cleans up when it closes. If the game closes first, the console can't tidy the game's sandbox and leaves it behind; the next k-inj you load removes it. Nothing is unstable meanwhile: the next launch of that game simply uses a fresh sandbox.
+- **Off by default.** Nothing is mounted for a game, not even its drive views, until you switch it on.
+- **Stopping k-inj while a game runs** (from a payload manager or the page's power button) is safe but leaves work undone. The game keeps running with its kit and its `/data` view; k-inj takes its views of your USB and extended-storage drives out of the game's sandbox (an app reading from those loses them) and, when a kit was mounted, shows *k-inj closed while a kit was mounted*. A game with drive views only gets the plain *k-inj stopped*, but the advice below is the same. **Load k-inj again before you close the game**: it takes the game over and cleans up when it closes. If the game closes first, the console can't tidy the game's sandbox and leaves it behind; the next k-inj you load removes it. Nothing is unstable meanwhile: the next launch of that game simply uses a fresh sandbox.
 - **After a crash of k-inj,** or anything else that ends it without the normal stop, do the same: load k-inj again before closing the game. A crash can't take the drive views out, and closing the game without k-inj then lets the console's cleanup remove *empty* folders on your drives through them (folders with anything in them are never touched).
 - **Close games before rest mode.** Rest mode with k-inj loaded and no game running is fine; with a game suspended it hasn't been tested.
 - **Each game's switch is the only control.** Switch a game off and its next launch is stock. To run everything stock, simply don't load k-inj.
@@ -202,7 +214,7 @@ Limits: 8 MB of system log per report (after that only k-inj lines, crash blocks
   enabled/<TID>            the game's switch is on
   disabled/<TID>/<file>    that kit file is switched off
   kits/<TID>/
-    fakelib/               the files mounted for the game
+    fakelib/               the files mounted for the game (empty for a created kit)
     kit.json               where the kit came from, versions, sizes and SHA-256
     LOCKED                 present while the kit is locked
     original/              originals of files replaced or removed from the page
@@ -233,6 +245,9 @@ The page does everything; the files are there for FTP access and for when the pa
 | `file switches: mounting N file(s), left out: ...` | some kit files are switched off |
 | `kit files listed in kit.json but not in the kit: ...` | files were removed or deleted from the kit; the rest is mounted |
 | `the kit has no files; drive views only` / `every kit file is switched off; drive views only` | the game's switch is on, but no kit file is: only `/data` and the drives go into its sandbox |
+| `sandbox /data MOUNTED` / `sandbox /mnt/usbN MOUNTED` | a drive view went into the game's sandbox |
+| `exec pid=N ...: drive views only` | the game started; no libraries for it, only drive views |
+| `kit created, empty` | **Create kit** made an empty kit |
 | `common/lib occupied by unionfs from ...` | another tool already mounted there |
 | `cleanup done at exit` | everything was removed the moment the game closed |
 | `cleanup FAILED` | something stayed mounted: send the log |
